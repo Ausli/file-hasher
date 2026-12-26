@@ -64,14 +64,18 @@ SHA512  : DB3974A97F2407B7CAE1AE637C003068...
 
 ## Windows 右键菜单
 
-在注册表里加一个静态菜单项即可（路径按实际存放位置修改）：
+在注册表里加两个静态菜单项（路径按实际存放位置修改）：
+
+- **查看文件哈希（常规）**：默认的 MD5 + SHA256 + SHA512，并对比剪切板
+- **查看文件哈希（全部）**：MD5 + SHA1 + SHA256 + SHA384 + SHA512 全部算法
 
 ```bat
-reg add "HKCU\Software\Classes\*\shell\FileHasher" /v "MUIVerb" /d "查看文件哈希 (MD5+SHA256+SHA512)" /f
+reg add "HKCU\Software\Classes\*\shell\FileHasher" /v "MUIVerb" /d "查看文件哈希（常规）" /f
 reg add "HKCU\Software\Classes\*\shell\FileHasher" /v "Icon" /d "imageres.dll,-102" /f
 reg add "HKCU\Software\Classes\*\shell\FileHasher\command" /ve /d "\"C:\Tools\file-hasher.exe\" -FilePath \"%1\"" /f
 
-reg add "HKCU\Software\Classes\*\shell\FileHasherAll" /v "MUIVerb" /d "查看文件哈希 (全部算法)" /f
+reg add "HKCU\Software\Classes\*\shell\FileHasherAll" /v "MUIVerb" /d "查看文件哈希（全部）" /f
+reg add "HKCU\Software\Classes\*\shell\FileHasherAll" /v "Icon" /d "imageres.dll,-102" /f
 reg add "HKCU\Software\Classes\*\shell\FileHasherAll\command" /ve /d "\"C:\Tools\file-hasher.exe\" -FilePath \"%1\" -a MD5,SHA1,SHA256,SHA384,SHA512" /f
 ```
 
