@@ -1,0 +1,16 @@
+# 构建产物
+/dist/
+/file-hasher
+/file-hasher.exe
+/FileHasher.exe
+
+# Go 测试 / 覆盖率产物
+*.test
+*.out
+coverage.txt
+
+# 编辑器 / 系统文件
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

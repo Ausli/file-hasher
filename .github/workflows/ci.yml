@@ -1,0 +1,140 @@
+name: CI & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # 三个系统上跑单元测试 + 编译 + 冒烟测试
+  test:
+    name: Test & smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test
+        run: go test ./... -v
+
+      - name: Build & smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          BIN=file-hasher
+          if [ "$RUNNER_OS" = "Windows" ]; then BIN=file-hasher.exe; fi
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "$BIN" .
+          printf 'hello world\n' > sample.txt
+
+          # 默认三算法 + 不读剪切板、不暂停
+          OUT=$(./"$BIN" sample.txt -nopause -noclipboard)
+          echo "$OUT"
+          echo "$OUT" | grep -q "6F5902AC237024BDD0C176CB93063DC4"
+          echo "$OUT" | grep -q "A948904F2F0F479B8F8197694B30184B0D2ED1C1CD2A1EC0FB85D299A192A447"
+          echo "$OUT" | grep -q "DB3974A97F2407B7CAE1AE637C0030687A11913274D578492558E39C16C017DE84EACDC8C62FE34EE4E12B4B1428817F09B6A2760C3F8A664CEAE94D2434A593"
+
+          # 命名参数 + 指定算法
+          OUT2=$(./"$BIN" -FilePath sample.txt -a SHA1 -nopause -noclipboard)
+          echo "$OUT2" | grep -q "22596363B3DE40B06F981FB85D82312E8C0ED511"
+
+          # 不存在的文件：返回非 0 并提示错误
+          if ./"$BIN" no-such-file.bin -nopause -noclipboard > err.txt 2>&1; then
+            echo "expected non-zero exit for missing file"
+            exit 1
+          fi
+          grep -q "不存在或不是文件" err.txt
+
+  # 交叉编译各平台产物
+  build:
+    name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goos: windows, goarch: amd64, name: file-hasher-windows-amd64.exe }
+          - { goos: linux,   goarch: amd64, name: file-hasher-linux-amd64 }
+          - { goos: linux,   goarch: arm64, name: file-hasher-linux-arm64 }
+          - { goos: darwin,  goarch: amd64, name: file-hasher-darwin-amd64 }
+          - { goos: darwin,  goarch: arm64, name: file-hasher-darwin-arm64 }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          go build -trimpath -ldflags "-s -w" -o "dist/${{ matrix.name }}" .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: dist/${{ matrix.name }}
+          if-no-files-found: error
+
+  # 推送 v* 标签时打包并发布 Release
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          cd dist
+          chmod +x file-hasher-linux-* file-hasher-darwin-*
+          cp ../README.md ../LICENSE .
+          for f in file-hasher-windows-*.exe; do
+            zip -q "${f%.exe}.zip" "$f" README.md LICENSE
+          done
+          for f in file-hasher-linux-* file-hasher-darwin-*; do
+            tar -czf "$f.tar.gz" "$f" README.md LICENSE
+          done
+          rm -f README.md LICENSE file-hasher-windows-*.exe file-hasher-linux-amd64 file-hasher-linux-arm64 file-hasher-darwin-amd64 file-hasher-darwin-arm64
+          sha256sum *.zip *.tar.gz > SHA256SUMS
+          ls -la
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" dist/*.zip dist/*.tar.gz dist/SHA256SUMS \
+            --title "$TAG" --generate-notes
