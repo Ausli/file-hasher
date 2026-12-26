@@ -4,7 +4,19 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+    # 只有代码 / 构建配置 / 工作流本身变化才触发；README、LICENSE 等文档改动不跑 CI
+    # （标签推送 v* 不受 paths 过滤影响，打标签一定会走发布流程）
+    paths:
+      - '**.go'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/**'
   pull_request:
+    paths:
+      - '**.go'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/**'
   workflow_dispatch:
 
 permissions:
@@ -25,7 +37,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          # 缓存 Go 模块缓存与构建缓存；没有 go.sum，所以用 go.mod 作为缓存键
           cache: true
+          cache-dependency-path: go.mod
 
       - name: go vet
         run: go vet ./...
@@ -81,6 +95,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+          cache-dependency-path: go.mod
 
       - name: Build
         env:
