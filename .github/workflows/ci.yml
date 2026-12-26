@@ -136,5 +136,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          # 同名 Release 已存在（例如重打标签）时先删除再重建，保证产物来自本次构建
+          gh release delete "$TAG" --yes || true
           gh release create "$TAG" dist/*.zip dist/*.tar.gz dist/SHA256SUMS \
             --title "$TAG" --generate-notes
