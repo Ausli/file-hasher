@@ -113,3 +113,13 @@ func newStateFactory() func(string) (hashState, error) {
 	}
 	return newStdState
 }
+
+// ---------------------------------------------------------------- 右键菜单（仅 Windows）
+
+func installMenu(mode string) (string, error) {
+	return "", errors.New("右键菜单仅支持 Windows")
+}
+
+func uninstallMenu() (string, error) {
+	return "", errors.New("右键菜单仅支持 Windows")
+}

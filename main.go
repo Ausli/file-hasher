@@ -308,12 +308,15 @@ func computeHashes(path string, names []string, chunkSize int, newState func(str
 // ---------------------------------------------------------------- 参数与输出
 
 type options struct {
-	file        string
-	algorithms  []string
-	noPause     bool
-	noClipboard bool
-	chunkBytes  int
-	help        bool
+	file          string
+	algorithms    []string
+	noPause       bool
+	noClipboard   bool
+	installMenu   bool
+	uninstallMenu bool
+	menuMode      string
+	chunkBytes    int
+	help          bool
 }
 
 func normalizeAlgorithms(raw []string) ([]string, error) {
@@ -390,6 +393,15 @@ func parseArgs(args []string) (*options, error) {
 			opts.noPause = true
 		case lower == "-noclipboard" || lower == "--noclipboard" || lower == "-noclip":
 			opts.noClipboard = true
+		case lower == "-install-menu" || lower == "--install-menu" || lower == "-installmenu" || lower == "-install":
+			opts.installMenu = true
+			// 可选的模式参数：regular（默认）/ all
+			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				i++
+				opts.menuMode = args[i]
+			}
+		case lower == "-uninstall-menu" || lower == "--uninstall-menu" || lower == "-uninstallmenu" || lower == "-uninstall":
+			opts.uninstallMenu = true
 		case isFileFlag(lower):
 			if i+1 >= len(args) {
 				return nil, fmt.Errorf("参数 %s 后面缺少文件路径", a)
@@ -462,7 +474,7 @@ func parseArgs(args []string) (*options, error) {
 	} else {
 		opts.algorithms = []string{"MD5", "SHA256", "SHA512"} // 默认：MD5 + SHA256 + SHA512
 	}
-	if opts.file == "" && !opts.help {
+	if opts.file == "" && !opts.help && !opts.installMenu && !opts.uninstallMenu {
 		return nil, errors.New("缺少文件路径")
 	}
 	return opts, nil
@@ -495,12 +507,18 @@ func printHelp() {
   -noclipboard             不读取剪切板、不进行对比
   -b <MB>                  读缓冲大小，默认 4 MB
   -BufferSize <字节>       读缓冲大小（按字节计）
+  -install-menu [模式]     安装/覆盖 Windows 右键菜单（单入口，二选一）：
+                             regular（默认）＝「查看文件哈希（常规）」MD5+SHA256+SHA512
+                             all            ＝「查看文件哈希（全部）」5 种算法全算
+  -uninstall-menu          移除 Windows 右键菜单
 
 示例:
   file-hasher "D:\downloads\setup.exe"
   file-hasher -FilePath "D:\downloads\setup.exe"
   file-hasher "D:\downloads\setup.exe" -a MD5,SHA1,SHA256,SHA384,SHA512
-  file-hasher "D:\downloads\setup.exe" -a SHA256 -nopause`)
+  file-hasher "D:\downloads\setup.exe" -a SHA256 -nopause
+  file-hasher -install-menu            # 右键菜单设为「常规」
+  file-hasher -install-menu all        # 改为「全部」（覆盖之前的配置）`)
 }
 
 func main() {
@@ -533,6 +551,37 @@ func run() int {
 	}
 	if opts.help {
 		printHelp()
+		return 0
+	}
+
+	if opts.installMenu {
+		msg, err := installMenu(opts.menuMode)
+		if err != nil {
+			printLine(attrRed, fmt.Sprintf("\n[错误] 安装右键菜单失败: %s", err.Error()))
+			if !opts.noPause && stdoutIsConsole() {
+				pauseAtEnd()
+			}
+			return 1
+		}
+		printLine(attrGreen, "\n✅ "+msg)
+		if !opts.noPause && stdoutIsConsole() {
+			pauseAtEnd()
+		}
+		return 0
+	}
+	if opts.uninstallMenu {
+		msg, err := uninstallMenu()
+		if err != nil {
+			printLine(attrRed, fmt.Sprintf("\n[错误] 移除右键菜单失败: %s", err.Error()))
+			if !opts.noPause && stdoutIsConsole() {
+				pauseAtEnd()
+			}
+			return 1
+		}
+		printLine(attrGreen, "\n✅ "+msg)
+		if !opts.noPause && stdoutIsConsole() {
+			pauseAtEnd()
+		}
 		return 0
 	}
 

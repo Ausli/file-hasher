@@ -64,19 +64,30 @@ SHA512  : DB3974A97F2407B7CAE1AE637C003068...
 
 ## Windows 右键菜单
 
-在注册表里加两个静态菜单项（路径按实际存放位置修改）：
+工具自带菜单安装命令（写入当前用户注册表 `HKCU\Software\Classes\*\shell\FileHasher`，无需管理员权限）。
+右键菜单**只有一个入口**，行为二选一：
 
-- **查看文件哈希（常规）**：默认的 MD5 + SHA256 + SHA512，并对比剪切板
-- **查看文件哈希（全部）**：MD5 + SHA1 + SHA256 + SHA384 + SHA512 全部算法
+```bat
+:: 常规（默认）：菜单显示「查看文件哈希（常规）」，计算 MD5 + SHA256 + SHA512 并对比剪切板
+file-hasher.exe -install-menu
+
+:: 全部：菜单显示「查看文件哈希（全部）」，计算 MD5 + SHA1 + SHA256 + SHA384 + SHA512
+file-hasher.exe -install-menu all
+
+:: 移除菜单项
+file-hasher.exe -uninstall-menu
+```
+
+- 重复执行 `-install-menu` 会用新模式**覆盖**之前的配置（例如先装了「常规」，再执行 `-install-menu all` 就切换为「全部」）。
+- 命令行里的 `-a` 始终优先于菜单配置：`file-hasher.exe 文件 -a SHA256` 只算 SHA256。
+- 注册表命令里记录的是当前 exe 的完整路径，移动 exe 后重新执行一次 `-install-menu` 即可。
+
+不想用安装命令时也可以手动写入注册表（`reg add` 的 `/d` 内容按实际路径修改）：
 
 ```bat
 reg add "HKCU\Software\Classes\*\shell\FileHasher" /v "MUIVerb" /d "查看文件哈希（常规）" /f
 reg add "HKCU\Software\Classes\*\shell\FileHasher" /v "Icon" /d "imageres.dll,-102" /f
 reg add "HKCU\Software\Classes\*\shell\FileHasher\command" /ve /d "\"C:\Tools\file-hasher.exe\" -FilePath \"%1\"" /f
-
-reg add "HKCU\Software\Classes\*\shell\FileHasherAll" /v "MUIVerb" /d "查看文件哈希（全部）" /f
-reg add "HKCU\Software\Classes\*\shell\FileHasherAll" /v "Icon" /d "imageres.dll,-102" /f
-reg add "HKCU\Software\Classes\*\shell\FileHasherAll\command" /ve /d "\"C:\Tools\file-hasher.exe\" -FilePath \"%1\" -a MD5,SHA1,SHA256,SHA384,SHA512" /f
 ```
 
 资源管理器会把 `%1` 替换成被右键文件的完整路径。

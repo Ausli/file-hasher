@@ -395,3 +395,117 @@ func newStateFactory() func(string) (hashState, error) {
 	}
 	return newStdState
 }
+
+// ---------------------------------------------------------------- 右键菜单安装（当前用户，无需管理员）
+
+const (
+	menuVerbPath      = `Software\Classes\*\shell\FileHasher`
+	menuLegacyAllPath = `Software\Classes\*\shell\FileHasherAll` // 早期版本可能留下的独立「全部」菜单项
+
+	hkeyCurrentUser = uintptr(0x80000001)
+	keyWrite        = uintptr(0x20006) // KEY_WRITE
+	regSZ           = uintptr(1)       // REG_SZ
+)
+
+var (
+	advapi32            = syscall.NewLazyDLL("advapi32.dll")
+	procRegCreateKeyExW = advapi32.NewProc("RegCreateKeyExW")
+	procRegSetValueExW  = advapi32.NewProc("RegSetValueExW")
+	procRegDeleteKeyW   = advapi32.NewProc("RegDeleteKeyW")
+	procRegCloseKey     = advapi32.NewProc("RegCloseKey")
+)
+
+func regSetString(path, name, value string) error {
+	subKey, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	var h uintptr
+	var disp uint32
+	r, _, _ := procRegCreateKeyExW.Call(hkeyCurrentUser, uintptr(unsafe.Pointer(subKey)), 0, 0, 0, keyWrite, 0,
+		uintptr(unsafe.Pointer(&h)), uintptr(unsafe.Pointer(&disp)))
+	if r != 0 {
+		return fmt.Errorf("打开/创建注册表项失败 (code %d): %s", r, path)
+	}
+	defer procRegCloseKey.Call(h)
+
+	namePtr, err := syscall.UTF16PtrFromString(name)
+	if err != nil {
+		return err
+	}
+	u16 := syscall.StringToUTF16(value)
+	r, _, _ = procRegSetValueExW.Call(h, uintptr(unsafe.Pointer(namePtr)), 0, regSZ,
+		uintptr(unsafe.Pointer(&u16[0])), uintptr(len(u16)*2))
+	if r != 0 {
+		return fmt.Errorf("写入注册表值失败 (code %d): %s", r, name)
+	}
+	return nil
+}
+
+func regDeleteSubkey(path string) error {
+	subKey, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	r, _, _ := procRegDeleteKeyW.Call(hkeyCurrentUser, uintptr(unsafe.Pointer(subKey)))
+	if r != 0 && r != 2 { // 2 = ERROR_FILE_NOT_FOUND，本来就不存在视为成功
+		return fmt.Errorf("删除注册表项失败 (code %d): %s", r, path)
+	}
+	return nil
+}
+
+// installMenu 写入/覆盖当前用户的右键菜单项。菜单只有一个入口，模式二选一：
+//   - regular（默认）：常规，MD5 + SHA256 + SHA512
+//   - all：全部算法，MD5 + SHA1 + SHA256 + SHA384 + SHA512
+//
+// 重复执行会用新配置覆盖旧配置。
+func installMenu(mode string) (string, error) {
+	var label, extra string
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "", "regular", "default", "normal", "常规":
+		label = "查看文件哈希（常规）"
+		extra = ""
+	case "all", "full", "全部":
+		label = "查看文件哈希（全部）"
+		extra = " -a MD5,SHA1,SHA256,SHA384,SHA512"
+	default:
+		return "", fmt.Errorf("未知模式: %s（可选: regular / all）", mode)
+	}
+
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	cmd := fmt.Sprintf(`"%s" -FilePath "%%1"%s`, exe, extra)
+
+	if err := regSetString(menuVerbPath, "MUIVerb", label); err != nil {
+		return "", err
+	}
+	if err := regSetString(menuVerbPath, "Icon", "imageres.dll,-102"); err != nil {
+		return "", err
+	}
+	if err := regSetString(menuVerbPath+`\command`, "", cmd); err != nil {
+		return "", err
+	}
+	// 清掉早期实验留下的独立「全部」菜单项，保证右键里只有一个入口
+	_ = regDeleteSubkey(menuLegacyAllPath + `\command`)
+	_ = regDeleteSubkey(menuLegacyAllPath)
+
+	return fmt.Sprintf("右键菜单已设为「%s」：%s", label, cmd), nil
+}
+
+// uninstallMenu 删除当前用户安装的右键菜单项。
+func uninstallMenu() (string, error) {
+	_ = regDeleteSubkey(menuLegacyAllPath + `\command`)
+	_ = regDeleteSubkey(menuLegacyAllPath)
+	if err := regDeleteSubkey(menuVerbPath + `\command`); err != nil {
+		return "", err
+	}
+	if err := regDeleteSubkey(menuVerbPath); err != nil {
+		return "", err
+	}
+	return "右键菜单已移除", nil
+}

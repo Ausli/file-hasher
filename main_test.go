@@ -134,6 +134,21 @@ func TestParseArgs(t *testing.T) {
 	}
 }
 
+func TestParseMenuArgs(t *testing.T) {
+	opts, err := parseArgs([]string{"-install-menu"})
+	if err != nil || !opts.installMenu || opts.menuMode != "" || opts.uninstallMenu {
+		t.Fatalf("-install-menu: %+v, %v", opts, err)
+	}
+	opts, err = parseArgs([]string{"-install-menu", "all"})
+	if err != nil || !opts.installMenu || opts.menuMode != "all" {
+		t.Fatalf("-install-menu all: %+v, %v", opts, err)
+	}
+	opts, err = parseArgs([]string{"-uninstall-menu"})
+	if err != nil || !opts.uninstallMenu || opts.installMenu {
+		t.Fatalf("-uninstall-menu: %+v, %v", opts, err)
+	}
+}
+
 func TestComputeHashesKnownVectors(t *testing.T) {
 	dir := t.TempDir()
 	hello := filepath.Join(dir, "hello.txt")
