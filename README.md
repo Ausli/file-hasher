@@ -217,7 +217,9 @@ go test ./... -v
 - **推 `main` / PR**：在 Ubuntu、Windows、macOS 上运行 `go vet`、单元测试和冒烟测试（核对 `hello world\n` 的 MD5/SHA256/SHA512、`-FilePath` 写法、文件不存在时返回非 0），并交叉编译 5 个平台产物
 - **只改文档不跑 CI**：仅当 `*.go`、`go.mod`、`go.sum` 或工作流文件变化时才触发；README、LICENSE 等改动不会触发（`v*` 标签推送不受此限制，始终走发布流程）
 - **缓存**：通过 `actions/setup-go` 缓存 Go 模块与构建缓存（以 `go.mod` 为缓存键）
-- **推送 `v*` 标签**：测试与构建通过后，自动打包（Windows `.zip`，Linux/macOS `.tar.gz`，均附 README/LICENSE）、生成 `SHA256SUMS` 并创建 GitHub Release
+- **推送 `v*` 标签**：
+  - Windows 测试一通过，先发布 **pre-release**（仅含 Windows 版本），即使 macOS 排队/失败也能先拿到可用版本
+  - 三平台测试与 5 个平台构建全部通过后，自动打包（Windows `.zip`，Linux/macOS `.tar.gz`，均附 README/LICENSE）、生成 `SHA256SUMS`，并用完整正式版**覆盖**之前的 pre-release
 
 ## 📦 发布产物
 
