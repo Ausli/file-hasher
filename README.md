@@ -56,7 +56,7 @@ file-hasher file-hasher-windows-amd64.zip
 
 ### 从源码编译
 
-需要 Go 1.24+，无需 CGO：
+需要 Go 1.27+，无需 CGO：
 
 ```bash
 # bash
@@ -177,10 +177,10 @@ reg add "HKCU\Software\Classes\*\shell\FileHasher\command" /ve /d "\"C:\Tools\fi
 
 | 引擎 | 耗时 |
 |---|---|
-| OpenSSL 4.1.1（`libcrypto-4-x64.dll`） | 0.72–0.83 s |
+| OpenSSL 4.1.1（`libcrypto-4-x64.dll`） | 0.66–0.71 s |
 | OpenSSL 3.5.0 | 0.67–0.72 s |
 | OpenSSL 3.2.4（Git for Windows 自带） | 0.70–0.73 s |
-| Go 标准库 | 0.85–0.87 s |
+| Go 1.27.5 标准库 | 0.78–0.89 s |
 
 说明：
 
