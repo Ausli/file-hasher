@@ -8,7 +8,7 @@
 //  3. 哈希实现：Windows 上优先动态加载 OpenSSL 的汇编实现（libcrypto-4-x64.dll /
 //     libcrypto-3-x64.dll 等，找到哪个用哪个），找不到时退回 Go 标准库；
 //     Linux / macOS 直接使用 Go 标准库（内含 SHA-NI / ARMv8 SHA 等汇编实现，运行时自动选择）。
-//  4. 默认计算 MD5、SHA256、SHA512，并自动读取剪切板里的哈希文本进行比对、高亮一致项。
+//  4. 默认计算 MD5、SHA256、SHA512，并自动读取剪贴板里的哈希文本进行比对、高亮一致项。
 //  5. 原生可执行文件启动只需几毫秒。
 package main
 
@@ -39,7 +39,7 @@ var supportedAlgorithms = []string{"MD5", "SHA1", "SHA256", "SHA384", "SHA512"}
 //	setColor(attr)             设置文字颜色（非终端时静默忽略）
 //	stdoutIsConsole() bool     标准输出是否连着终端/控制台
 //	waitForKey()               等待用户按键
-//	readClipboardText()        读取剪切板文本
+//	readClipboardText()        读取剪贴板文本
 //	newStateFactory()          创建哈希算法实例的工厂
 
 const (
@@ -48,7 +48,7 @@ const (
 	attrGreen   = 10
 	attrRed     = 12
 	attrYellow  = 14
-	attrMatch   = 0xA0 // 黑字 + 亮绿底：命中剪切板的那一行
+	attrMatch   = 0xA0 // 黑字 + 亮绿底：命中剪贴板的那一行
 )
 
 func printLine(color uintptr, text string) {
@@ -64,11 +64,11 @@ func pauseAtEnd() {
 	fmt.Println()
 }
 
-// ---------------------------------------------------------------- 剪切板文本解析
+// ---------------------------------------------------------------- 剪贴板文本解析
 
 type clipCandidate struct {
 	algo    string // 归一化后的算法名；空字符串表示识别到了算法前缀但暂不支持
-	rawAlgo string // 剪切板里的原始写法
+	rawAlgo string // 剪贴板里的原始写法
 	hex     string // 大写十六进制
 }
 
@@ -129,7 +129,7 @@ func algoFromHexLen(n int) string {
 	return ""
 }
 
-// parseClipboardHashes 从剪切板文本里找出所有可对比的哈希值。
+// parseClipboardHashes 从剪贴板文本里找出所有可对比的哈希值。
 // 支持：sha256:37b7… / sha256 = 37b7… / SHA256 (file) = 37b7… / 裸十六进制 / sha256sum 输出行。
 func parseClipboardHashes(text string) []clipCandidate {
 	var out []clipCandidate
@@ -497,14 +497,14 @@ func printHelp() {
 
   默认算法: MD5、SHA256、SHA512（各占一个线程并行计算）
   可选算法: MD5、SHA1、SHA256、SHA384、SHA512，多个用逗号分隔
-  剪切板对比: 自动读取剪切板里的文本哈希并比对，一致的算法会在结果里高亮标出。
+  剪贴板对比: 自动读取剪贴板里的文本哈希并比对，一致的算法会在结果里高亮标出。
               支持 sha256:xxxx、sha256=xxxx、SHA256 (文件名) = xxxx、裸十六进制、
-              sha256sum 输出行（"哈希  文件名"）等格式；剪切板里出现了某个算法时
+              sha256sum 输出行（"哈希  文件名"）等格式；剪贴板里出现了某个算法时
               会自动把它加入本次计算。
   -FilePath <路径>         文件路径（位置参数亦可）
   -a, -Algorithms <列表>   指定要计算的算法，如 -a SHA1,SHA256
   -nopause                 结束时不等待按键（脚本/命令行调用）
-  -noclipboard             不读取剪切板、不进行对比
+  -noclipboard             不读取剪贴板、不进行对比
   -b <MB>                  读缓冲大小，默认 4 MB
   -BufferSize <字节>       读缓冲大小（按字节计）
   -install-menu [模式]     安装/覆盖 Windows 右键菜单（单入口，二选一）：
@@ -604,7 +604,7 @@ func containsString(list []string, s string) bool {
 func printClipboardReport(status string, cands []clipCandidate, computed map[string]string) {
 	fmt.Println()
 	setColor(attrCyan)
-	fmt.Println("📋 剪切板对比")
+	fmt.Println("📋 剪贴板对比")
 	setColor(attrDefault)
 
 	if status != "" {
@@ -616,7 +616,7 @@ func printClipboardReport(status string, cands []clipCandidate, computed map[str
 	for _, c := range cands {
 		if c.algo == "" {
 			setColor(attrYellow)
-			fmt.Printf("   ⚠️  剪切板里的 %s: 暂不支持该算法（支持 %s）\n", c.rawAlgo, strings.Join(supportedAlgorithms, "、"))
+			fmt.Printf("   ⚠️  剪贴板里的 %s: 暂不支持该算法（支持 %s）\n", c.rawAlgo, strings.Join(supportedAlgorithms, "、"))
 			setColor(attrDefault)
 			continue
 		}
@@ -633,7 +633,7 @@ func printClipboardReport(status string, cands []clipCandidate, computed map[str
 			setColor(attrDefault)
 		} else {
 			setColor(attrRed)
-			fmt.Printf("   ❌ %s 不一致（剪切板: %s）\n", c.algo, c.hex)
+			fmt.Printf("   ❌ %s 不一致（剪贴板: %s）\n", c.algo, c.hex)
 			setColor(attrDefault)
 		}
 	}
@@ -650,18 +650,18 @@ func doWork(opts *options, start time.Time) int {
 		absPath = opts.file
 	}
 
-	// 先读剪切板：里面的哈希文本会在算完后比对；若出现了某个算法（比如 sha256:xxxx）
+	// 先读剪贴板：里面的哈希文本会在算完后比对；若出现了某个算法（比如 sha256:xxxx）
 	// 而默认/指定的算法列表里没有它，就自动补上一起算，保证能比出结果。
 	var clipCands []clipCandidate
 	clipStatus := ""
 	if !opts.noClipboard {
 		text, cerr := readClipboardText()
 		if cerr != nil {
-			clipStatus = fmt.Sprintf("剪切板: %s，未做对比", cerr.Error())
+			clipStatus = fmt.Sprintf("剪贴板: %s，未做对比", cerr.Error())
 		} else {
 			clipCands = parseClipboardHashes(text)
 			if len(clipCands) == 0 {
-				clipStatus = "剪切板里没有识别到哈希文本（支持 原始十六进制，或 sha256:xxxx 这类“算法:哈希”格式）"
+				clipStatus = "剪贴板里没有识别到哈希文本（支持 原始十六进制，或 sha256:xxxx 这类“算法:哈希”格式）"
 			} else {
 				for _, c := range clipCands {
 					if c.algo != "" && !containsString(opts.algorithms, c.algo) {
@@ -690,7 +690,7 @@ func doWork(opts *options, start time.Time) int {
 		return 1
 	}
 
-	// 汇总计算结果，并找出与剪切板一致的算法
+	// 汇总计算结果，并找出与剪贴板一致的算法
 	computed := make(map[string]string, len(results))
 	matched := make(map[string]bool)
 	for _, r := range results {
@@ -704,7 +704,7 @@ func doWork(opts *options, start time.Time) int {
 		}
 	}
 
-	// 输出结果（与剪切板一致的算法整行高亮）
+	// 输出结果（与剪贴板一致的算法整行高亮）
 	setColor(attrGreen)
 	fmt.Println("🔒 哈希值结果")
 	setColor(attrDefault)
@@ -723,14 +723,14 @@ func doWork(opts *options, start time.Time) int {
 		line := fmt.Sprintf("%-*s: %s", maxWidth, r.name, value)
 		if matched[r.name] {
 			setColor(attrMatch)
-			fmt.Println(line + "  ✅ 与剪切板一致")
+			fmt.Println(line + "  ✅ 与剪贴板一致")
 			setColor(attrDefault)
 		} else {
 			fmt.Println(line)
 		}
 	}
 
-	// 剪切板对比小结
+	// 剪贴板对比小结
 	if !opts.noClipboard {
 		printClipboardReport(clipStatus, clipCands, computed)
 	}

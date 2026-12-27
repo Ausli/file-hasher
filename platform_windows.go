@@ -96,7 +96,7 @@ func waitForKey() {
 	_, _ = bufio.NewReader(in).ReadByte()
 }
 
-// ---------------------------------------------------------------- 剪切板（Win32）
+// ---------------------------------------------------------------- 剪贴板（Win32）
 
 // uintptrToPointer 把 Win32 API 返回的 uintptr 转成指针。
 // （vet 不接受直接的 uintptr→unsafe.Pointer 转换，这里经由指针变量转一道；
@@ -105,7 +105,7 @@ func uintptrToPointer(p uintptr) unsafe.Pointer {
 	return *(*unsafe.Pointer)(unsafe.Pointer(&p))
 }
 
-// readClipboardText 读取剪切板里的纯文本（CF_UNICODETEXT）；没有文本时返回错误。
+// readClipboardText 读取剪贴板里的纯文本（CF_UNICODETEXT）；没有文本时返回错误。
 func readClipboardText() (string, error) {
 	// OpenClipboard/CloseClipboard 要求在同一线程内成对调用
 	runtime.LockOSThread()

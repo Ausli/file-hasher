@@ -25,7 +25,7 @@ func ansiFor(attr uintptr) string {
 	case attrYellow:
 		return "\x1b[33m"
 	case attrMatch:
-		return "\x1b[30;42m" // 黑字 + 绿底：命中剪切板的那一行
+		return "\x1b[30;42m" // 黑字 + 绿底：命中剪贴板的那一行
 	default:
 		return "\x1b[0m"
 	}
@@ -64,9 +64,9 @@ func waitForKey() {
 	_, _ = tty.Read(b[:])
 }
 
-// ---------------------------------------------------------------- 剪切板
+// ---------------------------------------------------------------- 剪贴板
 
-// readClipboardText 读取剪切板文本：macOS 用 pbpaste；Linux 依次尝试 wl-paste / xclip / xsel。
+// readClipboardText 读取剪贴板文本：macOS 用 pbpaste；Linux 依次尝试 wl-paste / xclip / xsel。
 func readClipboardText() (string, error) {
 	type cmdSpec struct {
 		name string
@@ -92,7 +92,7 @@ func readClipboardText() (string, error) {
 		found = true
 		out, err := exec.Command(path, sp.args...).Output()
 		if err != nil {
-			continue // 例如 SSH 会话里没有图形剪切板，换下一个工具试
+			continue // 例如 SSH 会话里没有图形剪贴板，换下一个工具试
 		}
 		text := string(out)
 		if strings.TrimSpace(text) == "" {
@@ -101,7 +101,7 @@ func readClipboardText() (string, error) {
 		return text, nil
 	}
 	if !found {
-		return "", errors.New("未找到剪切板工具（Linux 需要 wl-paste、xclip 或 xsel）")
+		return "", errors.New("未找到剪贴板工具（Linux 需要 wl-paste、xclip 或 xsel）")
 	}
 	return "", errors.New("无文本内容")
 }
