@@ -10,14 +10,17 @@
 // 修改说明（相对 OpenSSL 原版）：
 //   - 从 AT&T/GAS 语法转换为 Go Plan 9 汇编语法；
 //   - 去掉 CFI 指令、callee-saved 寄存器保存/恢复与动态栈对齐，改为固定 Go 栈帧
-//     （$1344，虚拟 S = SP+1168）：OpenSSL 的 2048 字节对齐栈窗口改用固定偏移；
+//     （$1408）：入口动态计算 64 字节对齐的虚拟窗口基址 S（存于栈槽），窗口范围
+//     S-1152..S+127；所有 YMM 窗口访问保持 32/64 字节对齐；
 //   - OpenSSL 通过移动 %rsp 轮转 128 字节 W+K 栈窗口；Go 汇编不应改动 SP，改为利用
 //     轮函数期间空闲的 %rsi 作虚拟窗口指针（(%rsp) → (%rsi)，lea -128(%rsp),%rsp →
 //     lea -128(%rsi),%rsi），语义与指令序列与原版一致；块 B 结束后从栈槽恢复 %rsi；
 //   - 跳过 OpenSSL 保存/恢复原始 RSP 的 pushq/leaq 指令与结尾的寄存器恢复
 //     （Go ABI0 无 callee-saved 寄存器，栈帧固定）；
 //   - vmovdqa 改为 vmovdqu（避免对栈帧对齐的假设，性能相同）；
-//   - cmoveq %rsp,%r12 改为先用 leaq 把虚拟 S 地址放进 R13 再 cmov（保持标志位）；
+//   - cmoveq %rsp,%r12 改为先从栈槽把虚拟 S 地址放进 R13 再 cmov（保持标志位）；
+//   - 固定 Go 栈帧 $1408 超过 nosplit 上限，因此不加 NOSPLIT，由 Go 自动插入
+//     栈增长检查（汇编函数仍被 Go 异步抢占排除）；
 //   - 入口按 Go 调用约定读取 state/data 参数，入口处预存 ctx/inp/end 与窗口下界；
 //     并将 data_len 向下取整到 128 字节倍数（不足 128 字节直接返回，不读输入、不改 state），
 //     避免误传空/非对齐长度时越界读取。
@@ -196,7 +199,7 @@ DATA ·sha512OsslK512+1304(SB)/8, $0x08090a0b0c0d0e0f
 // func sha512BlockAVX2(state *[8]uint64, data []byte)
 // 处理 data 中完整的 128 字节块（len(data) 向下取整到 128 的倍数；不足 128 字节时不做任何事），
 // 把压缩结果累加进 state。要求 CPU 支持 AVX2 + BMI1 + BMI2（调用前由 Go 侧检测）。
-TEXT ·sha512BlockAVX2(SB), $1344-32
+TEXT ·sha512BlockAVX2(SB), $1408-32
 	NO_LOCAL_POINTERS
 	MOVQ state+0(FP), DI
 	MOVQ data_base+8(FP), SI
@@ -204,11 +207,15 @@ TEXT ·sha512BlockAVX2(SB), $1344-32
 	ANDQ $-128, DX
 	JZ ossl_done_avx2
 	ADDQ SI, DX
-	MOVQ DI, 1296(SP) // ctx（原 S+128）
-	MOVQ SI, 1304(SP) // inp（原 S+136）
-	MOVQ DX, 1312(SP) // end（原 S+144）
-	LEAQ 16(SP), R10
-	MOVQ R10, 1336(SP) // 窗口下界（原最低 rsp = S-1152）
+	MOVQ DI, 0(SP) // ctx
+	MOVQ SI, 8(SP) // inp
+	MOVQ DX, 16(SP) // end
+	LEAQ 1216(SP), R10
+	ADDQ $63, R10
+	ANDQ $-64, R10
+	MOVQ R10, 40(SP) // 64 字节对齐的虚拟窗口基址 S
+	LEAQ -1152(R10), R11
+	MOVQ R11, 32(SP) // 窗口下界（原最低 rsp = S-1152）
 	VZEROUPPER 
 	SUBQ $-128, SI
 	MOVQ 0(DI), AX
@@ -216,7 +223,7 @@ TEXT ·sha512BlockAVX2(SB), $1344-32
 	MOVQ 8(DI), BX
 	CMPQ SI, DX
 	MOVQ 16(DI), CX
-	LEAQ 1168(SP), R13
+	MOVQ 40(SP), R13
 	CMOVQEQ R13, R12
 	MOVQ 24(DI), DX
 	MOVQ 32(DI), R8
@@ -225,6 +232,7 @@ TEXT ·sha512BlockAVX2(SB), $1344-32
 	MOVQ 56(DI), R11
 	JMP ossl_loop_avx2
 ossl_loop_avx2:
+	MOVQ 40(SP), R13
 	VMOVDQU -128(SI), X0
 	VMOVDQU -112(SI), X1
 	VMOVDQU -96(SI), X2
@@ -255,25 +263,25 @@ ossl_loop_avx2:
 	VPSHUFB Y10, Y7, Y7
 	VPADDQ -64(BP), Y2, Y10
 	VPADDQ -32(BP), Y3, Y11
-	VMOVDQU Y8, 1168(SP)
+	VMOVDQU Y8, 0(R13)
 	VPADDQ 0(BP), Y4, Y8
-	VMOVDQU Y9, 1200(SP)
+	VMOVDQU Y9, 32(R13)
 	VPADDQ 32(BP), Y5, Y9
-	VMOVDQU Y10, 1232(SP)
+	VMOVDQU Y10, 64(R13)
 	VPADDQ 64(BP), Y6, Y10
-	VMOVDQU Y11, 1264(SP)
+	VMOVDQU Y11, 96(R13)
 	VPADDQ 96(BP), Y7, Y11
-	VMOVDQU Y8, 1040(SP)
+	VMOVDQU Y8, -128(R13)
 	XORQ R14, R14
-	VMOVDQU Y9, 1072(SP)
+	VMOVDQU Y9, -96(R13)
 	MOVQ BX, DI
-	VMOVDQU Y10, 1104(SP)
+	VMOVDQU Y10, -64(R13)
 	XORQ CX, DI
-	VMOVDQU Y11, 1136(SP)
+	VMOVDQU Y11, -32(R13)
 	MOVQ R9, R12
 	ADDQ $256, BP
-	MOVQ SI, 1328(SP)
-	LEAQ 1040(SP), SI
+	MOVQ SI, 24(SP)
+	LEAQ -128(R13), SI
 	JMP ossl_avx2_00_47
 ossl_avx2_00_47:
 	LEAQ -128(SI), SI
@@ -1249,7 +1257,7 @@ ossl_avx2_00_47:
 	XORQ R13, R14
 	LEAQ 0(AX)(R15*1), AX
 	MOVQ R9, R12
-	MOVQ 1296(SP), DI
+	MOVQ 0(SP), DI
 	ADDQ R14, AX
 	LEAQ 1152(SI), BP
 	ADDQ 0(DI), AX
@@ -1268,8 +1276,8 @@ ossl_avx2_00_47:
 	MOVQ R9, 40(DI)
 	MOVQ R10, 48(DI)
 	MOVQ R11, 56(DI)
-	MOVQ 1328(SP), SI
-	CMPQ SI, 144(BP)
+	MOVQ 24(SP), SI
+	CMPQ SI, 16(SP)
 	JE ossl_done_avx2
 	XORQ R14, R14
 	MOVQ BX, DI
@@ -1470,9 +1478,9 @@ ossl_lower_avx2:
 	LEAQ 0(AX)(R15*1), AX
 	MOVQ R9, R12
 	LEAQ -128(BP), BP
-	CMPQ BP, 1336(SP)
+	CMPQ BP, 32(SP)
 	JAE ossl_lower_avx2
-	MOVQ 1296(SP), DI
+	MOVQ 0(SP), DI
 	ADDQ R14, AX
 	ADDQ 0(DI), AX
 	ADDQ 8(DI), BX
@@ -1484,9 +1492,9 @@ ossl_lower_avx2:
 	ADDQ 48(DI), R10
 	MOVQ SI, R12
 	ADDQ 56(DI), R11
-	CMPQ SI, 1312(SP)
+	CMPQ SI, 16(SP)
 	MOVQ AX, 0(DI)
-	LEAQ 1168(SP), R13
+	MOVQ 40(SP), R13
 	CMOVQEQ R13, R12
 	MOVQ BX, 8(DI)
 	MOVQ CX, 16(DI)

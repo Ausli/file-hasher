@@ -7,7 +7,7 @@ name: SHA256 AVX2 Bench
 on:
   workflow_dispatch:
   push:
-    branches: [exp/sha256-avx2]
+    branches: [exp/sha2-avx2]
     paths:
       - 'bench_*'
       - 'bench/**'
