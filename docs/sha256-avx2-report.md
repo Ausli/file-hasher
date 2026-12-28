@@ -4,6 +4,31 @@
 > 环境：Windows amd64 / Go 1.27.5 / Intel i5-9300H（4 核 8 线程，Coffee Lake：**无 SHA-NI、无 AVX-512**，有 AVX2 + BMI1 + BMI2）/ 32 GB RAM  
 > 对照：OpenSSL 4.1.1（`D:\Software\OpenSSL-Win64\bin\libcrypto-4-x64.dll`）、minio/sha256-simd v1.0.1、Go 1.27.5 标准库
 
+## 0. 分支概览（相对 main）
+
+- 分支：`exp/sha256-avx2`，基于 `main` 的 `e82b1df`（chore: 升级到 Go 1.27 并重新实测性能）
+- 提交：`2e2f3c5 feat: 自研 AVX2 SHA256 汇编、读缓冲池与对抗性安全加固`
+- 差异：**12 个文件，+3384 / −62**；无二进制、无临时文件、无新增第三方依赖（`go.mod` / `go.sum` 未变）
+
+| 文件 | 状态 | 行数 | 作用与改动要点 |
+|---|---|---:|---|
+| `sha256_avx2_gen.go` | 新增 | +408 | AVX2 SHA256 汇编代码生成器（`//go:build ignore`，`go run sha256_avx2_gen.go` 产出 `.s`） |
+| `sha256_avx2_amd64.s` | 新增 | +1580 | 生成的 SHA256 压缩函数：BMI 优化轮函数 + 双块 YMM 消息调度 + 16 轮循环 |
+| `sha256_avx2_amd64.go` | 新增 | +138 | CPUID/XGETBV 特性检测（有 SHA-NI 时让位标准库）+ `sha256AVX2Digest` 摘要状态机 |
+| `cpu_amd64.s` | 新增 | +22 | `cpuid` / `xgetbv` 汇编辅助 |
+| `sha256_native_other.go` | 新增 | +12 | 非 amd64 / `purego` 的回退桩（返回 nil，走标准库） |
+| `sha256_avx2_amd64_test.go` | 新增 | +280 | AVX2 SHA256 正确性：已知向量、多长度对拍、写入切分、非对齐、多块、512 MiB 边界、`FuzzSHA256AVX2` |
+| `safety_test.go` | 新增 | +479 | 对抗性安全测试：故障注入、反压死锁、goroutine/句柄/堆泄漏、并发、畸形参数、病态剪贴板、新旧解析对拍、`FuzzParseClipboard`/`FuzzParseArgs` |
+| `docs/sha256-avx2-report.md` | 新增 | +161 | 本报告 |
+| `main.go` | 修改 | +251 / −43 | 读缓冲池（引用计数复用）、`newNativeState`、剪贴板解析改 O(n) 手写扫描、`chunkSize` 防御校验、错误路径 goroutine 修复 |
+| `platform_unix.go` | 修改 | +8 / −3 | Unix 引擎工厂改用标准库 + 自研 AVX2 SHA256；`HASH_DEBUG` 输出同步 |
+| `platform_windows.go` | 修改 | +27 / −2 | Windows 自动模式改混合引擎（SHA256 自研 AVX2 + 其余 OpenSSL）；`HASH_ENGINE=go/openssl` 语义保留 |
+| `README.md` | 修改 | +18 / −14 | 特性、性能表、工作原理、环境变量、开发与测试说明同步 |
+
+**审查建议顺序**：先看 `main.go` 的 `computeHashes` 与 `parseClipboardHashes` diff（行为变化集中在这里）→ `platform_*.go`（引擎选择）→ `sha256_avx2_amd64.go`（检测与摘要）→ `sha256_avx2_gen.go`（汇编生成逻辑，配 `sha256_avx2_amd64.s` 对照）→ 两个测试文件 → 本报告。
+
+**行为兼容性**：CLI 参数与输出格式不变（仅 `HASH_DEBUG` 多一行引擎说明）；`HASH_ENGINE=go` 现在包含自研 AVX2（文档已说明）；非 amd64 平台编译产物不含新增汇编；不新增依赖。
+
 ## 1. 结论
 
 | 项目 | 结果 |
@@ -111,6 +136,24 @@
 | 病态剪贴板文本 | 7 种 1–2 MB 输入（全 `a`、全 `0`、`sha256:` 重复、`sha256 (` 重复、全空格、`f…f a…a` 等） | 修复前 0.96–2.09 s → 修复后 **0.5–5 ms** |
 | 新旧解析对拍 | 旧正则实现留作基准：随机生成 2 万条结构化输入 + 保留 4000 条回归 + 差分 Fuzz | 0 差异 |
 | Fuzz（覆盖率引导） | `FuzzSHA256AVX2` 1,297,943 次；`FuzzParseClipboard` 2,009,206 次；`FuzzParseArgs` 1,492,873 次；差分 Fuzz 322,508 次 | 全部通过，0 mismatch / 0 panic |
+
+### 4.1 实验与测试函数对照
+
+| 实验 / 验证项 | 测试函数（文件） | 备注 |
+|---|---|---|
+| 故障注入：Write 报错 | `TestComputeHashesFailingWorker`（`safety_test.go`） | 15 s 看门狗防死锁 |
+| 反压 / 小块 / 慢 worker | `TestComputeHashesSmallChunksSlowWorker`（`safety_test.go`） | `GOMAXPROCS=1`，`chunkSize=61` |
+| goroutine / 句柄 / 堆泄漏 | `TestComputeHashesNoLeaks`（`safety_test.go`） | 100 轮 + 3 类错误路径 |
+| 并发压力 / 竞态 | `TestComputeHashesConcurrent`（`safety_test.go`） | 配合 `go test -race -short ./...` |
+| 非法缓冲大小 | `TestComputeHashesInvalidChunkSize`（`safety_test.go`） | 0 / -1 / -4096 |
+| 畸形 CLI 参数 | `TestParseArgsWeird`（`safety_test.go`） | 16 类畸形输入 |
+| 病态剪贴板文本 | `TestClipboardPathological`（`safety_test.go`） | 7 种 1–2 MB 输入，阈值 300 ms |
+| 新旧解析对拍 | `TestParseClipboardMatchesReference`、`FuzzParseClipboard`（`safety_test.go`） | 旧正则实现作基准 |
+| AVX2 SHA256 正确性 | `TestSHA256AVX2KnownVectors`、`TestSHA256AVX2MatchesStdlib`、`TestSHA256AVX2BlockDirect`、`TestNewNativeStateMatchesStdlib`（`sha256_avx2_amd64_test.go`） | 对拍标准库 |
+| 非对齐 / 多块 | `TestSHA256AVX2UnalignedAndManyBlocks`（`sha256_avx2_amd64_test.go`） | 偏移 0..63 × 1..1001 块 |
+| 512 MiB 长度边界 | `TestSHA256AVX2LargeLengthBoundary`（`sha256_avx2_amd64_test.go`） | `-short` 跳过，默认跑 |
+| Fuzz：SHA256 | `FuzzSHA256AVX2`（`sha256_avx2_amd64_test.go`） | 随机切分写入对拍 |
+| Fuzz：CLI 参数 | `FuzzParseArgs`（`safety_test.go`） | 不 panic |
 
 ## 5. 正确性与兼容性验证
 
