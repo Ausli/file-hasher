@@ -36,6 +36,9 @@ const benchSize = 32 << 20
 // 基准变体（由 sha256_avx2_gen.go 生成到 sha256_avx2_bench_amd64.s）。
 //
 //go:noescape
+func sha256BlockBenchOurs(state *[8]uint32, data []byte)
+
+//go:noescape
 func sha256BlockBenchPtr8(state *[8]uint32, data []byte)
 
 //go:noescape
@@ -171,10 +174,10 @@ func TestBenchSHA256(t *testing.T) {
 		t.Skip("CPU lacks AVX2/BMI2; native AVX2 benchmark not applicable")
 	}
 
-	names := []string{"base", "ossl-asm", "stdlib"}
+	names := []string{"ours", "ossl-asm", "stdlib"}
 	factories := []func(string) (hashState, error){
+		benchVariant(sha256BlockBenchOurs),
 		benchVariant(sha256BlockAVX2),
-		benchVariant(sha256BlockOpenSSLAVX2),
 		newStdState,
 	}
 	opensslIdx := -1

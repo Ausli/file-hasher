@@ -1,6 +1,6 @@
 //go:build ignore
 
-// sha256_avx2_gen.go —— 生成 sha256_avx2_amd64.s（生产实现）与 sha256_avx2_bench_amd64.s（基准变体）。
+// sha256_avx2_gen.go —— 生成 sha256_avx2_bench_amd64.s（仅基准标签编译的变体；生产实现见 sha256_openssl_avx2_amd64.s）。
 //
 // 运行方式：
 //
@@ -80,7 +80,7 @@ func (r *roundRegs) round(wkOff int, ptr bool) []string {
 	}
 	return []string{
 		fmt.Sprintf("ADDL %s, %s", addr, r.h), // h += W+K
-		fmt.Sprintf("ANDL %s, %s", r.e, r.t4),             // t4 = f & e
+		fmt.Sprintf("ANDL %s, %s", r.e, r.t4), // t4 = f & e
 		fmt.Sprintf("RORXL $25, %s, %s", r.e, r.t0),
 		fmt.Sprintf("RORXL $11, %s, %s", r.e, r.t2),
 		fmt.Sprintf("LEAL (%s)(%s*1), %s", r.a, r.t1, r.a), // a += Σ0(a) from prev round
@@ -457,53 +457,8 @@ TEXT ·%s(SB), NOSPLIT, $%d-32
 }
 
 func main() {
-	// ---------------- 生产实现 ----------------
-	var prod bytes.Buffer
-	prod.WriteString(`// 代码由 sha256_avx2_gen.go 生成，请勿手工修改；改生成器后运行 go run sha256_avx2_gen.go 重新生成。
-//
-// func sha256BlockAVX2(state *[8]uint32, data []byte)
-// 处理 data（长度必须是 64 的倍数），把压缩结果累加进 state（大端输出由调用方负责）。
-// 要求 CPU 支持 AVX2 + BMI1 + BMI2（调用前由 Go 侧检测），不依赖 SHA-NI。
-
-#include "textflag.h"
-#include "funcdata.h"
-
-`)
-	// 字节序翻转掩码：每个 128 位通道内把 4 字节逆序
-	prod.WriteString("// 字节序翻转掩码（每个 128 位通道 16 字节，两块共用）\n")
-	prod.WriteString("GLOBL ·sha256BswapMask(SB), RODATA|NOPTR, $32\n")
-	for i, v := range []uint64{0x0405060700010203, 0x0c0d0e0f08090a0b, 0x0405060700010203, 0x0c0d0e0f08090a0b} {
-		fmt.Fprintf(&prod, "DATA ·sha256BswapMask+%d(SB)/8, $0x%016x\n", i*8, v)
-	}
-	// 轮常数：每组 4 个 K 复制两份（YMM 高低通道各一份，两个块共用）
-	prod.WriteString("\n// SHA-256 轮常数 K256：每 4 个常数复制到 YMM 的两个 128 位通道\n")
-	prod.WriteString("GLOBL ·sha256K256x2(SB), RODATA|NOPTR, $512\n")
-	for g := 0; g < 16; g++ {
-		for lane := 0; lane < 2; lane++ {
-			for j := 0; j < 4; j++ {
-				off := g*32 + lane*16 + j*4
-				fmt.Fprintf(&prod, "DATA ·sha256K256x2+%d(SB)/4, $0x%08x\n", off, k256[g*4+j])
-			}
-		}
-	}
-	// σ1 的 64 位移位技巧用的 VPSHUFB 掩码：每个 128 位通道一份
-	// 00BA：取低 64 位里的两个 32 位字（第 0 个字放 dword0、第 2 个字放 dword1），高 64 位清零
-	prod.WriteString("\n// σ1 阶段一：取 [σ1(A), σ1(B)] 放到通道 0、1，通道 2、3 清零\n")
-	prod.WriteString("GLOBL ·sha256Shuf00BA(SB), RODATA|NOPTR, $32\n")
-	for _, off := range []int{0, 16} {
-		fmt.Fprintf(&prod, "DATA ·sha256Shuf00BA+%d(SB)/8, $0x0b0a090803020100\n", off)
-		fmt.Fprintf(&prod, "DATA ·sha256Shuf00BA+%d(SB)/8, $0xffffffffffffffff\n", off+8)
-	}
-	// DC00：高 64 位里的两个 32 位字放到通道 2、3，低 64 位清零
-	prod.WriteString("\n// σ1 阶段二：取 [σ1(T0), σ1(T1)] 放到通道 2、3，通道 0、1 清零\n")
-	prod.WriteString("GLOBL ·sha256ShufDC00(SB), RODATA|NOPTR, $32\n")
-	for _, off := range []int{0, 16} {
-		fmt.Fprintf(&prod, "DATA ·sha256ShufDC00+%d(SB)/8, $0xffffffffffffffff\n", off)
-		fmt.Fprintf(&prod, "DATA ·sha256ShufDC00+%d(SB)/8, $0x0b0a090803020100\n", off+8)
-	}
-	emitFunction(&prod, "sha256BlockAVX2", variantOpts{})
-
-	// ---------------- 基准变体（仅 benchsha256 标签编译） ----------------
+	// 生产实现已改为翻译自 OpenSSL 的 sha256_openssl_avx2_amd64.s；
+	// 本生成器只产出基准变体文件（仅 benchsha256 标签编译），包含自研原始实现与微架构变体。
 	var bench bytes.Buffer
 	bench.WriteString(`//go:build benchsha256 && amd64 && !purego
 
@@ -511,11 +466,43 @@ func main() {
 
 #include "textflag.h"
 #include "funcdata.h"
+
 `)
+	// 字节序翻转掩码：每个 128 位通道内把 4 字节逆序
+	bench.WriteString("// 字节序翻转掩码（每个 128 位通道 16 字节，两块共用）\n")
+	bench.WriteString("GLOBL ·sha256BswapMask(SB), RODATA|NOPTR, $32\n")
+	for i, v := range []uint64{0x0405060700010203, 0x0c0d0e0f08090a0b, 0x0405060700010203, 0x0c0d0e0f08090a0b} {
+		fmt.Fprintf(&bench, "DATA ·sha256BswapMask+%d(SB)/8, $0x%016x\n", i*8, v)
+	}
+	// 轮常数：每组 4 个 K 复制两份（YMM 高低通道各一份，两个块共用）
+	bench.WriteString("\n// SHA-256 轮常数 K256：每 4 个常数复制到 YMM 的两个 128 位通道\n")
+	bench.WriteString("GLOBL ·sha256K256x2(SB), RODATA|NOPTR, $512\n")
+	for g := 0; g < 16; g++ {
+		for lane := 0; lane < 2; lane++ {
+			for j := 0; j < 4; j++ {
+				off := g*32 + lane*16 + j*4
+				fmt.Fprintf(&bench, "DATA ·sha256K256x2+%d(SB)/4, $0x%08x\n", off, k256[g*4+j])
+			}
+		}
+	}
+	// σ1 的 64 位移位技巧用的 VPSHUFB 掩码：每个 128 位通道一份
+	bench.WriteString("\n// σ1 阶段一：取 [σ1(A), σ1(B)] 放到通道 0、1，通道 2、3 清零\n")
+	bench.WriteString("GLOBL ·sha256Shuf00BA(SB), RODATA|NOPTR, $32\n")
+	for _, off := range []int{0, 16} {
+		fmt.Fprintf(&bench, "DATA ·sha256Shuf00BA+%d(SB)/8, $0x0b0a090803020100\n", off)
+		fmt.Fprintf(&bench, "DATA ·sha256Shuf00BA+%d(SB)/8, $0xffffffffffffffff\n", off+8)
+	}
+	bench.WriteString("\n// σ1 阶段二：取 [σ1(T0), σ1(T1)] 放到通道 2、3，通道 0、1 清零\n")
+	bench.WriteString("GLOBL ·sha256ShufDC00(SB), RODATA|NOPTR, $32\n")
+	for _, off := range []int{0, 16} {
+		fmt.Fprintf(&bench, "DATA ·sha256ShufDC00+%d(SB)/8, $0xffffffffffffffff\n", off)
+		fmt.Fprintf(&bench, "DATA ·sha256ShufDC00+%d(SB)/8, $0x0b0a090803020100\n", off+8)
+	}
 	for _, v := range []struct {
 		sym  string
 		opts variantOpts
 	}{
+		{"sha256BlockBenchOurs", variantOpts{}},
 		{"sha256BlockBenchPtr8", variantOpts{ptr: true, align: 32, blockB8: true}},
 		{"sha256BlockBenchAlign16", variantOpts{align: 16}},
 		{"sha256BlockBenchSchedFirst", variantOpts{schedFirst: true}},
@@ -525,22 +512,13 @@ func main() {
 	} {
 		emitFunction(&bench, v.sym, v.opts)
 	}
-
-	for _, f := range []struct {
-		name string
-		data []byte
-	}{
-		{"sha256_avx2_amd64.s", prod.Bytes()},
-		{"sha256_avx2_bench_amd64.s", bench.Bytes()},
-	} {
-		if strings.Contains(string(f.data), "%!") {
-			fmt.Fprintln(os.Stderr, "generated output contains formatting errors in "+f.name)
-			os.Exit(1)
-		}
-		if err := os.WriteFile(f.name, f.data, 0o644); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		fmt.Printf("wrote %s (%d bytes)\n", f.name, len(f.data))
+	if strings.Contains(bench.String(), "%!") {
+		fmt.Fprintln(os.Stderr, "generated output contains formatting errors")
+		os.Exit(1)
 	}
+	if err := os.WriteFile("sha256_avx2_bench_amd64.s", bench.Bytes(), 0o644); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	fmt.Printf("wrote sha256_avx2_bench_amd64.s (%d bytes)\n", bench.Len())
 }

@@ -187,18 +187,76 @@ go test -run '^$' -fuzz FuzzParseArgs -fuzztime=20s .
 
 ## 8. 变更文件
 
-新增：
-- `sha256_avx2_gen.go` — AVX2 SHA256 汇编代码生成器（`//go:build ignore`）
-- `sha256_avx2_amd64.s` — 生成的压缩函数汇编（34 KB）
+核心实现：
+- `sha256_openssl_avx2_amd64.s` — 生产用 SHA256 AVX2 压缩函数，逐指令翻译自 OpenSSL `sha256_block_data_order_avx2`（Apache-2.0，归属见 `NOTICE` / `APACHE-LICENSE-2.0.txt`）
 - `cpu_amd64.s` — CPUID / XGETBV 汇编辅助
-- `sha256_avx2_amd64.go` — CPU 特性检测 + `sha256AVX2Digest` 状态机
+- `sha256_avx2_amd64.go` — CPU 特性检测 + `sha256AVX2Digest` 状态机（调用 `sha256BlockAVX2`）
 - `sha256_native_other.go` — 非 amd64 / purego 回退桩
 - `sha256_avx2_amd64_test.go` — AVX2 SHA256 正确性测试（对拍/非对齐/多块/大长度/Fuzz）
 - `safety_test.go` — 对抗性安全测试（故障注入/反压/泄漏/并发/病态输入/对拍/Fuzz）
-- `docs/sha256-avx2-report.md` — 本报告
+
+基准与实验基础设施（`benchsha256` 构建标签，常规 `go test ./...` 不编译）：
+- `sha256_avx2_gen.go` — 自研实现与微架构变体的代码生成器（生成 `sha256_avx2_bench_amd64.s`）
+- `sha256_avx2_bench_amd64.s` — 基准变体汇编（自研原始实现 `sha256BlockBenchOurs` + align/ptr/schedfirst 等变体）
+- `bench_sha256_amd64_test.go` — 同进程 ABCCBA 配对基准（ours / ossl-asm / stdlib / OpenSSL 子进程）
+- `bench/openssl_bench.c` — OpenSSL EVP SHA256 吞吐基准 C 程序（子进程方式参与同轮配对）
+- `.github/workflows/bench-sha256.yml` — GitHub Actions 基准工作流（3 Linux + 1 Windows runner，结果回传到 `bench-results-*` 分支，带 Go 构建缓存与 openssl_bench 二进制缓存）
 
 修改：
 - `main.go` — 读缓冲池、`newNativeState`、剪贴板 O(n) 手写扫描、`chunkSize` 校验、错误路径修复
-- `platform_unix.go` — Unix 引擎工厂改用标准库 + 自研 AVX2 SHA256
-- `platform_windows.go` — Windows 混合引擎（SHA256 自研 AVX2 + 其余 OpenSSL）
-- `README.md` — 更新特性、性能、工作原理、环境变量与开发说明
+- `platform_unix.go` — Unix 引擎工厂改用标准库 + AVX2 SHA256
+- `platform_windows.go` — Windows 混合引擎（SHA256 AVX2 + 其余 OpenSSL）
+- `README.md` — 更新特性、性能、工作原理、环境变量、开发与测试说明、第三方归属
+- `NOTICE` / `APACHE-LICENSE-2.0.txt` — OpenSSL 衍生代码归属与许可证全文
+
+## 9. CI 配对基准与 OpenSSL AVX2 移植（最终实现）
+
+### 9.1 为什么用 CI 做基准
+
+笔记本上同进程测量噪声 ±5%，无法判断 1–3% 的微架构差异。新增 `.github/workflows/bench-sha256.yml`：
+
+- 每次推送在 3 个 `ubuntu-latest` + 1 个 `windows-latest` 上并行跑；Linux 用 `taskset` 绑核
+- 同进程 ABCCBA 对称采样（正序 + 逆序，各测 15 轮，32 MiB 缓冲，关闭 GC），输出各实现中位数与**逐轮配对比值**（p25/p75）
+- OpenSSL 对比：由于 Go 不允许 cgo 与汇编同包，用独立 C 程序 `bench/openssl_bench.c`（EVP_Digest，预热 1 次 + 计时 3 次取中位数），由 Go 测试以子进程方式加入同一轮配对；子进程继承 `OPENSSL_ia32cap=":~0x20000000"`（清 CPUID.7:EBX 的 SHA 位），强制 OpenSSL 走 AVX2 路径，与自研 AVX2 比同一条指令路径
+- 结果 force-push 到 `bench-results-linux-1/2/3`、`bench-results-windows-1` 分支的 `result.txt`，本地 `git fetch` 即可读取
+- 缓存：`actions/setup-go` 缓存模块/构建缓存，另显式缓存 `~/.cache/go-build` 与 `openssl_bench` 二进制（按源码哈希）
+- 噪声降到 **±0.2–0.5%**（p25/p75），比笔记本好一个数量级；但 runner 硬件每次随机（采样到 AMD EPYC 7763 / 9V74、Intel Xeon 8370C / 8573C / 6973P-C / 6975P-C），**只能比较同一次 job 内的比值**；同一 CPU 上二进制布局变化也能让同一实现波动 ±2.5%
+
+### 9.2 微架构变体实验（逐项尝试，均未达 5% 门槛，未采纳）
+
+| 变体 | 说明 | EPYC 7763 | EPYC 9V74 | Xeon 8573C | 结论 |
+|---|---|---:|---:|---:|---|
+| align16 / align32 | 热循环前 `PCALIGN` | −6.0% / −3.4% | +2.4% | ≈0 | 方向随 CPU 反转，不能通用 |
+| ptr / ptr-align | R14 改基址指针去变址寻址 | ≈0 | ≈0 | ≈0 | 无收益 |
+| ptr8 / ptr8-a16 / ptr8-na | 块 B 改 8 轮循环的组合 | −0.5% | −1.3~1.7% | ≈0 | 变慢 |
+| schedfirst / sf-ptr | 按 OpenSSL 式 S+3R 交错（仍用我们的调度指令顺序） | −2.5~2.9% | −0.4~0.6% | 未采样到 | 变慢 |
+
+另外实测自研原版相对 OpenSSL AVX2：EPYC 7763 +0.1~+2.6%（布局相关）、EPYC 9V74 +0.2%、Xeon 8573C −2.9%、Xeon 6973P-C −1.9%、Xeon 6975P-C −2.7%。差距都在 3% 以内且随 CPU/布局变化，按 5% 门槛不再调微排布。
+
+### 9.3 移植 OpenSSL AVX2 实现（吃掉与 OpenSSL 的差距）
+
+- OpenSSL 的 `sha256_block_data_order_avx2` 由 `crypto/sha/asm/sha512-x86_64.pl` 生成：块 A 用 16 轮循环（×3）+ 最后 16 轮展开，块 B 用 8 轮循环（×8），块 A 循环体 517 条指令（自研 512 条，逐类指令数完全相同）
+- 翻译方式：脚本逐行把 GAS/AT&T 转为 Go Plan 9 汇编，保持轮函数、消息调度、交错顺序与寄存器分配不变；适配 Go 调用约定：
+  - 固定 Go 栈帧 `$640`（原 RSP0 对应 SP+512），去掉 CFI 指令、callee-saved 保存/恢复与动态栈对齐
+  - OpenSSL 的块 A 循环通过每次迭代把 `%rsp` 下移 128 字节来轮转 512 字节 W+K 栈窗口；Go 汇编不应改动 SP，因此利用循环期间完全空闲的 `%rsi` 承担窗口指针（`(%rsp)`→`(%rsi)`、`lea -64(%rsp),%rsp`→`lea -64(%rsi),%rsi`），每对块开始时保存 `inp+64`、块 A 结束后恢复
+  - `vmovdqa`→`vmovdqu`；`cmoveq %rsp,%r12` 改为先用 `leaq` 把虚拟 RSP0 地址放进 R13 再 `cmov`（不破坏标志位，保证随后的 `jbe` 正确）
+- 归属：`NOTICE` + `APACHE-LICENSE-2.0.txt`，文件头注明 OpenSSL 版权、作者、许可证与修改说明
+- 正确性：现有全部 AVX2 测试（已知向量、多长度/写入切分、非对齐偏移 0..63 × 1..1001 块、512 MiB 长度边界、直接调压缩函数）、3000 次随机长度/切分压力测试（≤1 MiB）全部通过；Fuzz 目标通过
+
+### 9.4 CI 配对实测（生产符号 `sha256BlockAVX2` = 翻译版）
+
+| Runner CPU | 自研原版 base | 翻译版 ossl-asm | OpenSSL 子进程 | base / ossl-asm | ossl-asm / openssl |
+|---|---:|---:|---:|---:|---:|
+| Xeon Platinum 8370C | 401.4 MB/s | 403.6 MB/s | 402.9 MB/s | −0.46% | +0.16% |
+| Xeon Platinum 6973P-C | 510.9 MB/s | 519.2 MB/s | 522.1 MB/s | −1.72% | −0.12% |
+| Xeon Platinum 6975P-C | 490.9 MB/s | 501.6 MB/s | 504.1 MB/s | −2.18% | −0.49% |
+| i5-9300H 笔记本（本地） | 409.5 MB/s | 432.0 MB/s | — | −5.0% | — |
+
+翻译版与 OpenSSL 自带实现持平（±0.5% 内），在 Intel Xeon 上比自研原版快 0.5–2.2%（笔记本上约 5%）。最终生产实现改为翻译版；自研原始实现与各变体保留为基准变体（`sha256_avx2_bench_amd64.s`，仅 `benchsha256` 标签编译），旧的 `sha256_avx2_amd64.s` 已删除。
+
+复现：推送 `exp/sha256-avx2` 或在 GitHub Actions 手动触发 `SHA256 AVX2 Bench`，然后：
+
+```bash
+git fetch origin +refs/heads/bench-results-linux-1:refs/remotes/origin/bench-results-linux-1
+git show refs/remotes/origin/bench-results-linux-1:result.txt
+```

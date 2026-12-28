@@ -176,10 +176,10 @@ DATA ·sha256OsslK256+596(SB)/4, $0xffffffff
 DATA ·sha256OsslK256+600(SB)/4, $0x03020100
 DATA ·sha256OsslK256+604(SB)/4, $0x0b0a0908
 
-// func sha256BlockOpenSSLAVX2(state *[8]uint32, data []byte)
+// func sha256BlockAVX2(state *[8]uint32, data []byte)
 // 处理 data（长度必须是 64 的倍数），把压缩结果累加进 state。
 // 要求 CPU 支持 AVX2 + BMI1 + BMI2（调用前由 Go 侧检测），不依赖 SHA-NI。
-TEXT ·sha256BlockOpenSSLAVX2(SB), NOSPLIT, $640-32
+TEXT ·sha256BlockAVX2(SB), NOSPLIT, $640-32
 	NO_LOCAL_POINTERS
 	MOVQ state+0(FP), DI
 	MOVQ data_base+8(FP), SI

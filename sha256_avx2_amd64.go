@@ -17,9 +17,6 @@ func xgetbv() (eax, edx uint32)
 //go:noescape
 func sha256BlockAVX2(state *[8]uint32, data []byte)
 
-//go:noescape
-func sha256BlockOpenSSLAVX2(state *[8]uint32, data []byte)
-
 var (
 	cpuFeatOnce  sync.Once
 	hasAVX2BMI2  bool
@@ -99,14 +96,14 @@ func (d *sha256AVX2Digest) Write(p []byte) (int, error) {
 		n := copy(d.x[d.nx:], p)
 		d.nx += n
 		if d.nx == 64 {
-			sha256BlockOpenSSLAVX2(&d.h, d.x[:])
+			sha256BlockAVX2(&d.h, d.x[:])
 			d.nx = 0
 		}
 		p = p[n:]
 	}
 	if len(p) >= 64 {
 		n := len(p) &^ 63
-		sha256BlockOpenSSLAVX2(&d.h, p[:n])
+		sha256BlockAVX2(&d.h, p[:n])
 		p = p[n:]
 	}
 	if len(p) > 0 {
@@ -128,10 +125,10 @@ func (d *sha256AVX2Digest) Sum(in []byte) []byte {
 	}
 	binary.BigEndian.PutUint64(tmp[padLen-8:], d0.len<<3)
 	if padLen == 128 {
-		sha256BlockOpenSSLAVX2(&d0.h, tmp[:64])
-		sha256BlockOpenSSLAVX2(&d0.h, tmp[64:])
+		sha256BlockAVX2(&d0.h, tmp[:64])
+		sha256BlockAVX2(&d0.h, tmp[64:])
 	} else {
-		sha256BlockOpenSSLAVX2(&d0.h, tmp[:64])
+		sha256BlockAVX2(&d0.h, tmp[:64])
 	}
 	var out [32]byte
 	for i, v := range d0.h {
