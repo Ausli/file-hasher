@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"math/rand"
 	"os"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"runtime/debug"
@@ -146,13 +147,25 @@ var (
 	reAsmJcc    = regexp.MustCompile(`^J[A-Z]+$`)
 )
 
+// asmSourcePath 返回 .s 源文件路径：以测试源文件所在目录为准（不依赖运行时的 cwd，
+// 直接运行 go test -c 编译出的测试二进制时也能找到），找不到再退回当前目录。
+func asmSourcePath(name string) string {
+	if _, thisFile, _, ok := runtime.Caller(0); ok {
+		p := filepath.Join(filepath.Dir(thisFile), name)
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return name
+}
+
 // TestASMStaticSafetyAudit 静态审计两个翻译版压缩函数汇编文件的结构不变量。
 // 任何新增指令 / 改动栈帧 / 改动内存写入目标都会让这个测试失败，迫使改动先经过人工复核。
 func TestASMStaticSafetyAudit(t *testing.T) {
 	for _, spec := range []asmAuditSpec{sha256AuditSpec(), sha512AuditSpec()} {
 		spec := spec
 		t.Run(spec.file, func(t *testing.T) {
-			raw, err := os.ReadFile(spec.file)
+			raw, err := os.ReadFile(asmSourcePath(spec.file))
 			if err != nil {
 				t.Fatalf("读取 %s 失败: %v", spec.file, err)
 			}
@@ -166,7 +179,7 @@ func TestASMStaticSafetyAudit(t *testing.T) {
 // TestASMStaticAuditCatchesTampering 变异测试：确认静态审计能发现常见的危险改动，
 // 防止审计规则在后续重构中被悄悄削弱成空转。
 func TestASMStaticAuditCatchesTampering(t *testing.T) {
-	raw, err := os.ReadFile("sha256_openssl_avx2_amd64.s")
+	raw, err := os.ReadFile(asmSourcePath("sha256_openssl_avx2_amd64.s"))
 	if err != nil {
 		t.Fatal(err)
 	}
