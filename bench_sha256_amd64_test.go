@@ -171,23 +171,10 @@ func TestBenchSHA256(t *testing.T) {
 		t.Skip("CPU lacks AVX2/BMI2; native AVX2 benchmark not applicable")
 	}
 
-	baseFactory := func(name string) (hashState, error) {
-		if name != "SHA256" {
-			return nil, fmt.Errorf("unsupported algorithm %q", name)
-		}
-		d := new(sha256AVX2Digest)
-		d.Reset()
-		return &stdState{d}, nil
-	}
-	names := []string{"base", "ptr8", "align16", "schedfirst", "sf-ptr", "ptr8-a16", "ptr8-na", "stdlib"}
+	names := []string{"base", "ossl-asm", "stdlib"}
 	factories := []func(string) (hashState, error){
-		baseFactory,
-		benchVariant(sha256BlockBenchPtr8),
-		benchVariant(sha256BlockBenchAlign16),
-		benchVariant(sha256BlockBenchSchedFirst),
-		benchVariant(sha256BlockBenchSchedFirstPtr),
-		benchVariant(sha256BlockBenchPtr8a16),
-		benchVariant(sha256BlockBenchPtr8na),
+		benchVariant(sha256BlockAVX2),
+		benchVariant(sha256BlockOpenSSLAVX2),
 		newStdState,
 	}
 	opensslIdx := -1

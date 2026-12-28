@@ -13,6 +13,7 @@ on:
       - 'bench/**'
       - 'sha256_avx2_amd64.s'
       - 'sha256_avx2_bench_amd64.s'
+      - 'sha256_openssl_avx2_amd64.s'
       - 'sha256_avx2_amd64.go'
       - 'sha256_avx2_gen.go'
       - '.github/workflows/bench-sha256.yml'
