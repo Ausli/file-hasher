@@ -1,7 +1,9 @@
 name: SHA256 AVX2 Bench
 
-# 只在实验分支上运行；结果以单文件 force-push 到 bench-results-linux / bench-results-windows 分支，
+# 只在实验分支上运行；每个 job 把结果以单文件 force-push 到 bench-results-<id> 分支，
 # 本地用 git fetch 即可读取（无需 gh CLI 或 Actions 日志下载权限）。
+# 同一 job 内对比 生产实现 / 生成器变体 / OpenSSL（ABCCBA 配对），不同 runner 硬件之间
+# 只比较比值（绝对 MB/s 不可跨 job 比）。
 on:
   workflow_dispatch:
   push:
@@ -10,6 +12,7 @@ on:
       - 'bench_*'
       - 'bench/**'
       - 'sha256_avx2_amd64.s'
+      - 'sha256_avx2_bench_amd64.s'
       - 'sha256_avx2_amd64.go'
       - 'sha256_avx2_gen.go'
       - '.github/workflows/bench-sha256.yml'
@@ -23,15 +26,16 @@ concurrency:
 
 jobs:
   bench:
-    name: Bench (${{ matrix.os }})
+    name: Bench (${{ matrix.id }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, id: linux }
-          - { os: windows-latest, id: windows }
+          - { os: ubuntu-latest, id: linux-1 }
+          - { os: ubuntu-latest, id: linux-2 }
+          - { os: windows-latest, id: windows-1 }
     env:
       # 若 CPU 有 SHA-NI，让 OpenSSL 走 AVX2 路径（清 CPUID.7:EBX 的 SHA 位 bit29），
       # 这样与自研 AVX2 对比的是同一条指令路径；Go 标准库不受该变量影响。
@@ -45,13 +49,21 @@ jobs:
           cache: true
           cache-dependency-path: go.mod
 
+      - name: Cache Go build cache (Linux)
+        if: runner.os == 'Linux'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/go-build
+          key: go-build-${{ runner.os }}-${{ hashFiles('go.mod', '**/*.go', '**/*.s') }}
+          restore-keys: go-build-${{ runner.os }}-
+
       - name: System info
         shell: bash
         run: |
           set -u
           {
             echo "=== date ==="; date -u
-            echo "=== runner ==="; echo "${{ matrix.os }}"
+            echo "=== runner ==="; echo "${{ matrix.id }} (${{ matrix.os }})"
             echo "=== go ==="; go version
             if [ "$RUNNER_OS" = "Linux" ]; then
               echo "=== uname ==="; uname -a
@@ -60,25 +72,32 @@ jobs:
               echo "=== gcc ==="; gcc --version | head -1 || true
               echo "=== openssl ==="; openssl version -a || true
             else
-              echo "=== cpu ==="; wmic cpu get Name,NumberOfCores,NumberOfLogicalProcessors || true
               echo "=== openssl ==="; openssl version || true
             fi
             echo "=== OPENSSL_ia32cap ==="; echo "$OPENSSL_ia32cap"
           } > sysinfo.txt 2>&1 || true
           cat sysinfo.txt
 
-      - name: Install libssl-dev (Linux)
+      - name: Cache openssl_bench binary (Linux)
         if: runner.os == 'Linux'
+        id: cache-openssl-bench
+        uses: actions/cache@v4
+        with:
+          path: openssl_bench
+          key: openssl-bench-${{ runner.os }}-${{ hashFiles('bench/openssl_bench.c') }}
+
+      - name: Install libssl-dev & build openssl_bench (Linux)
+        if: runner.os == 'Linux' && steps.cache-openssl-bench.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq libssl-dev >/dev/null
+          gcc -O2 -o openssl_bench bench/openssl_bench.c -lcrypto
 
       - name: Run benchmark (Linux, pinned CPU)
         if: runner.os == 'Linux'
         shell: bash
         run: |
           set -o pipefail
-          gcc -O2 -o openssl_bench bench/openssl_bench.c -lcrypto
           CPU=$(($(nproc) - 1))
           BENCH_OPENSSL_BIN="$PWD/openssl_bench" taskset -c "$CPU" go test -tags benchsha256 -run TestBenchSHA256 -v -count=1 . 2>&1 | tee bench.txt || true
           cat sysinfo.txt bench.txt > bench-result.txt 2>/dev/null || true
