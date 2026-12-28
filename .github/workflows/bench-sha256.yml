@@ -7,7 +7,7 @@ on:
   push:
     branches: [exp/sha256-avx2]
     paths:
-      - 'bench_sha256*'
+      - 'bench_*'
       - 'sha256_avx2_amd64.s'
       - 'sha256_avx2_amd64.go'
       - 'sha256_avx2_gen.go'
