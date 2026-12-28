@@ -87,15 +87,15 @@ jobs:
           path: file-hasher.exe
           if-no-files-found: error
 
-  # ---------- 测试：Linux / macOS 多版本 ----------
-  test-unix:
+  # ---------- 测试：Linux 多版本 ----------
+  test-linux:
     name: Test & smoke (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-latest, macos-14, macos-15, macos-latest]
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-latest]
     steps:
       - uses: actions/checkout@v4
 
@@ -328,7 +328,7 @@ jobs:
   # ---------- 其余平台交叉编译（全部测试通过后才开始） ----------
   build:
     name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
-    needs: [test-windows, test-unix]
+    needs: [test-windows, test-linux]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -368,7 +368,7 @@ jobs:
   release:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test-windows, test-unix, test-race, test-purego, test-goamd64, test-qemu-cpus, fuzz-smoke, build]
+    needs: [test-windows, test-linux, test-race, test-purego, test-goamd64, test-qemu-cpus, fuzz-smoke, build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

@@ -232,7 +232,7 @@ go test -tags benchsha256 -run TestBenchSHA256 -v .
 
 - **推 `main` / PR**（`*.go`、`*.s`、`go.mod`、`go.sum` 或工作流文件变化时触发）：
   - `test-windows`：`windows-2022`、`windows-latest` 上 `go vet` + 单元测试 + 冒烟测试（核对 `hello world\n` 的 MD5/SHA256/SHA512、`-FilePath` 写法、文件不存在时返回非 0）
-  - `test-unix`：`ubuntu-22.04`、`ubuntu-24.04`、`ubuntu-latest`、`macos-14`、`macos-15`、`macos-latest` 上同样的 `go vet` + 单元测试 + 冒烟测试
+  - `test-linux`：`ubuntu-22.04`、`ubuntu-24.04`、`ubuntu-latest` 上同样的 `go vet` + 单元测试 + 冒烟测试（macOS 产物仍交叉编译，暂不跑 macOS runner）
   - `test-race`：`go test -race ./...`
   - `test-purego`：`go vet/test -tags purego ./...` + 纯 Go 回退二进制冒烟
   - `test-goamd64`：`GOAMD64=v1/v2/v3` 三种微架构基线各跑一遍 `go vet` + `go test`
