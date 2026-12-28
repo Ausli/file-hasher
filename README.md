@@ -20,15 +20,17 @@
 
 ## 特性
 
-- 🎯 **默认三算法**：MD5、SHA256、SHA512；可选 SHA1、SHA384（`-a` 指定）
-- ⚡ **多算法并行 + 单次读盘**：单读线程按 4 MB 分块读文件并广播给所有算法线程，读盘与计算重叠
+- 🎯 **默认三算法**：MD5、SHA256、SHA512；可选 SHA1、SHA224、SHA384（`-a` 指定）
+- ⚡ **多算法并行 + 单次读盘**：单读线程按 4 MB 分块读文件并广播给所有算法线程，读盘与计算重叠；读缓冲循环复用（固定 4 块，引用计数归还），不再每块新分配 4 MB
 - 📋 **剪贴板自动比对**：读取剪贴板里的文本哈希，一致的算法整行高亮并标注 `✅ 与剪贴板一致`
   - 支持 `sha256:37b7…`、`sha256 = 37b7…`、`SHA-512：37b7…`、`SHA256 (文件名) = 37b7…`、裸十六进制、`sha256sum` 输出行
   - 剪贴板里出现了某个算法（如 `sha1:…`）而本次没算它时，会自动补算
   - 剪贴板是图片 / 文件、没有识别到哈希时只提示一句，不影响正常输出
-- 🚀 **自动选择最快的哈希实现**
-  - **Windows**：优先动态加载 OpenSSL 的汇编实现（`libcrypto-4-x64.dll` / `libcrypto-3-x64.dll`），找不到则退回 Go 标准库
-  - **Linux / macOS**：使用 Go 标准库（内含 SHA-NI / ARMv8 SHA 等汇编实现，运行时自动选择）
+- 🚀 **自动选择最快的哈希实现**（所有平台同一套，不依赖外部 OpenSSL DLL）
+  - **SHA224 / SHA256**：无 SHA-NI、有 AVX2+BMI2 的 amd64 CPU 用 AVX2 汇编（`sha256_openssl_avx2_amd64.s`，逐指令翻译自 OpenSSL `sha256_block_data_order_avx2`，Apache-2.0，见 `NOTICE`），无 SHA-NI 时比标准库快约 10–15%；有 SHA-NI 时交给 Go 标准库（标准库自带 SHA-NI 汇编，1.5–2 GB/s）
+  - **SHA384 / SHA512**：有 AVX2+BMI2 的 amd64 CPU 用 AVX2 汇编（`sha512_openssl_avx2_amd64.s`，翻译自 OpenSSL `sha512_block_data_order_avx2`），比标准库 AVX2 快约 15–20%
+  - **MD5 / SHA1 及其余情况**（含非 amd64 / `purego` 构建）：Go 标准库（SHA1 含 AVX2 汇编）
+  - 不再动态加载 `libcrypto-*.dll`：没有外部依赖，也没有 DLL 搜索路径劫持面，Windows / Linux / macOS 行为一致
 - 🖱️ **Windows 右键菜单**：一个入口，`常规` / `全部` 两种模式二选一，可随时覆盖配置
 - 🪟 **对右键 / 双击友好**：在终端窗口里默认停在「按任意键退出...」，成功和报错都会停住；输出被重定向到管道 / 文件时不暂停、不输出颜色控制字符
 - 📦 **单文件、零依赖**：一个原生可执行文件，无需运行时
@@ -91,7 +93,7 @@ file-hasher <文件路径> [选项]
 ```bash
 file-hasher setup.exe                              # 默认 MD5 + SHA256 + SHA512，并对比剪贴板
 file-hasher -FilePath "D:\downloads\setup.exe"     # 命名参数写法
-file-hasher setup.exe -a MD5,SHA1,SHA256,SHA384,SHA512
+file-hasher setup.exe -a MD5,SHA1,SHA224,SHA256,SHA384,SHA512
 file-hasher setup.exe -a SHA256 -nopause
 ```
 
@@ -129,7 +131,7 @@ SHA512  : DB3974A97F2407B7CAE1AE637C003068...
 | 算法前缀 + 冒号 / 等号 | `sha256:37b7e169…`、`SHA256 = 37b7e169…`、`SHA-512：37b7…` |
 | 夹在句子里的算法前缀 | `校验值 sha256:37b7e169… 请核对` |
 | BSD / OpenSSL 风格 | `SHA256 (setup.exe) = 37b7e169…` |
-| 裸十六进制 | `37b7e169…`（按长度判断：32=MD5、40=SHA1、64=SHA256、96=SHA384、128=SHA512） |
+| 裸十六进制 | `37b7e169…`（按长度判断：32=MD5、40=SHA1、56=SHA224、64=SHA256、96=SHA384、128=SHA512） |
 | `sha256sum` 输出行 | `37b7e169…  setup.exe` |
 
 比对结果：
@@ -147,7 +149,7 @@ SHA512  : DB3974A97F2407B7CAE1AE637C003068...
 :: 常规（默认）：菜单显示「查看文件哈希（常规）」，计算 MD5 + SHA256 + SHA512 并对比剪贴板
 file-hasher.exe -install-menu
 
-:: 全部：菜单显示「查看文件哈希（全部）」，计算 MD5 + SHA1 + SHA256 + SHA384 + SHA512
+:: 全部：菜单显示「查看文件哈希（全部）」，计算 MD5 + SHA1 + SHA224 + SHA256 + SHA384 + SHA512
 file-hasher.exe -install-menu all
 
 :: 移除菜单项
@@ -173,57 +175,83 @@ reg add "HKCU\Software\Classes\*\shell\FileHasher\command" /ve /d "\"C:\Tools\fi
 
 ## 性能
 
-256 MB 文件，默认三算法（MD5 + SHA256 + SHA512），i5-9300H（4 核，无 SHA-NI）：
+256 MB 文件，默认三算法（MD5 + SHA256 + SHA512），i5-9300H（4 核，无 SHA-NI），单核吞吐（32 MiB 内存数据，受频率/温度影响；SHA384/SHA512 为多轮 ABCCBA 配对中位数，其余为单次最好值）：
 
-| 引擎 | 耗时 |
-|---|---|
-| OpenSSL 4.1.1（`libcrypto-4-x64.dll`） | 0.66–0.71 s |
-| OpenSSL 3.5.0 | 0.67–0.72 s |
-| OpenSSL 3.2.4（Git for Windows 自带） | 0.70–0.73 s |
-| Go 1.27.5 标准库 | 0.78–0.89 s |
+| 算法 | 翻译版 AVX2 | Go 标准库 | OpenSSL 4.1.1（AVX2，仅作对照） |
+|---|---|---|---|
+| SHA224 | ~460 MB/s | ~390 MB/s | ~450 MB/s |
+| SHA256 | ~440 MB/s | ~405 MB/s | ~447 MB/s |
+| SHA384 | ~650 MB/s | ~553 MB/s | ~653 MB/s |
+| SHA512 | ~641 MB/s | ~539 MB/s | ~650 MB/s |
 
 说明：
 
-- MD5 / SHA-1 / SHA-2 的单条消息是 Merkle–Damgård 串行链，**单个文件的同一个算法无法拆到多核**；能并行的只有不同算法，所以总耗时 ≈ 最慢那个算法（SHA-256）的单核速度
-- 没有 SHA-NI 硬件指令的 CPU（如 Coffee Lake）上，SHA-256 单核约 0.35–0.4 GB/s 已是 OpenSSL 汇编实现的水平；在带 SHA-NI 的 CPU（Intel Ice Lake 及以后大核 / AMD Zen 及以后 / Apple Silicon）上会自动启用硬件指令，SHA-256 可达 1.5–2 GB/s——换到这类机器无需改配置或重新编译，自动生效
-- 想再快只能换可并行的算法（如 BLAKE3，但摘要与标准 SHA-256 不兼容），或批量多文件时按文件并行
+- MD5 / SHA-1 / SHA-2 的单条消息是 Merkle–Damgård 串行链，**单个文件的同一个算法无法拆到多核**；能并行的只有不同算法，所以总耗时 ≈ 最慢那个算法（通常是无 SHA-NI 时的 SHA-256 或 SHA-512）的单核速度
+- SHA-256 压缩函数（`sha256_openssl_avx2_amd64.s`）逐指令翻译自 OpenSSL 的 `sha256_block_data_order_avx2`（`crypto/sha/asm/sha512-x86_64.pl` 生成，Apache-2.0，归属见 `NOTICE`）：BMI2 `RORX` 循环移位、BMI1 `ANDN` 算 Ch、`LEA` 三操作数加法、Σ0(a) 跨轮流水；消息调度一次处理两个连续块（YMM 高低 128 位各一块），与第一块轮函数交错发射；热循环 16 轮为一轮，适配 uop cache
+- SHA-512 压缩函数（`sha512_openssl_avx2_amd64.s`）逐指令翻译自 OpenSSL 的 `sha512_block_data_order_avx2`（同一个生成脚本）：80 轮 64 位轮函数 + AVX2 消息调度（YMM 同时算相邻两个 128 字节块），同样用 BMI2 `RORXQ` / BMI1 `ANDNQ` / `LEA`；固定 Go 栈帧配合动态 64 字节对齐的虚拟窗口指针，循环结构保持 OpenSSL 原样；SHA384 复用同一压缩函数（不同 IV、截断输出）。SHA384/SHA512 实测性能基本一致，均比标准库 AVX2 快约 18–19%，与 OpenSSL AVX2 相差约 1.5%（主要是代码对齐/Go 调用开销；实验过 `PCALIGN`，在 Intel 本机反而略慢且历史数据显示 AMD 上方向相反，故不采用）。CI 配对实测 SHA256 与 OpenSSL 持平（Intel Xeon 上 ±0.5%）
+- 在带 SHA-NI 的 CPU（Intel Ice Lake 及以后大核 / AMD Zen 及以后 / Apple Silicon）上，SHA224/SHA256 自动改用标准库的硬件指令（SHA-NI），可达 1.5–2 GB/s；SHA384/SHA512 继续走 AVX2 汇编（Go 标准库的 SHA512 也只有 AVX2 路径）。不再使用外部 OpenSSL DLL，因此支持 Intel SHA512 扩展（`vsha512rnds2/msg1/msg2`）的 CPU 上 SHA384/SHA512 也统一走 AVX2 汇编（约 650 MB/s，不再有 OpenSSL 的硬件加速路径）
+- 256 MB 文件默认三算法端到端约 0.69–0.80 s（受 CPU 频率/温度影响较大），纯 Go+AVX2 路径与之前的 OpenSSL / 混合引擎实测差距在 ±3% 以内
+- 想再快只能换可并行的算法（如 BLAKE3，但摘要与标准 SHA-2 不兼容），或批量多文件时按文件并行
 
 ## 工作原理
 
-1. `computeHashes` 启动一个读线程 + 每个算法一个工作线程；读线程每读满一块（默认 4 MB）就把同一份数据发给所有工作线程，再读下一块（通道容量 2，内存有界），读盘与计算重叠
-2. 每个工作线程用各自的哈希实例（OpenSSL EVP 或 Go 标准库）增量更新，结束后输出大写十六进制
-3. 剪贴板文本由一组正则识别出 `(算法, 哈希)` 候选，与计算结果按算法比对（不区分大小写）；一致的算法在输出时整行高亮
+1. `computeHashes` 启动一个读线程 + 每个算法一个工作线程；读线程每读满一块（默认 4 MB）就把同一份数据发给所有工作线程，再读下一块（通道容量 2，内存有界），读盘与计算重叠；读缓冲循环复用（固定 4 块，引用计数归零后还给缓冲池）
+2. 每个工作线程用各自的哈希实例（AVX2 SHA-2 或 Go 标准库）增量更新，结束后输出大写十六进制
+3. 剪贴板文本用 O(n) 手写扫描（不用正则，避免超长/病态文本下的性能塌方）识别出 `(算法, 哈希)` 候选，与计算结果按算法比对（不区分大小写）；一致的算法在输出时整行高亮
 
 ## 环境变量
 
 | 变量 | 作用 |
 |---|---|
-| `HASH_DEBUG=1` | 在 stderr 打印实际使用的引擎（OpenSSL 版本与 DLL 路径，或 Go 标准库） |
-| `HASH_OPENSSL_DLL=<路径>` | （Windows）强制使用指定的 libcrypto DLL |
-| `HASH_ENGINE=go` / `openssl` | （Windows）强制指定哈希引擎 |
+| `HASH_DEBUG=1` | 在 stderr 打印实际使用的引擎（Go 标准库 + 哪些算法走 AVX2 汇编） |
 
 ## 开发与测试
 
 ```bash
 go vet ./...
 go test ./... -v
+
+# 只跑汇编层对抗性安全测试（静态审计 / 保护页 / 抢占+GC 压力 / 零分配 / 随机差分）
+go test -run 'TestASM' -v .
+
+# 竞态检测
+go test -race ./...
+
+# purego 回退路径（不编译 amd64 汇编）
+go test -tags purego ./...
+
+# 重新生成基准变体汇编（仅 benchsha256 标签编译，用于 CI 同机配对对比）
+go run sha256_avx2_gen.go
+
+# 本地跑配对基准（自研变体 / OpenSSL 翻译版 / 标准库；设置 BENCH_OPENSSL_BIN 可加 OpenSSL 子进程）
+go test -tags benchsha256 -run TestBenchSHA256 -v .
 ```
 
 <details>
 <summary><code>.github/workflows/ci.yml</code> 的行为（点击展开）</summary>
 
-- **推 `main` / PR**：在 Ubuntu、Windows、macOS 上运行 `go vet`、单元测试和冒烟测试（核对 `hello world\n` 的 MD5/SHA256/SHA512、`-FilePath` 写法、文件不存在时返回非 0），并交叉编译 5 个平台产物
-- **只改文档不跑 CI**：仅当 `*.go`、`go.mod`、`go.sum` 或工作流文件变化时才触发；README、LICENSE 等改动不会触发（`v*` 标签推送不受此限制，始终走发布流程）
+- **推 `main` / PR**（`*.go`、`*.s`、`go.mod`、`go.sum` 或工作流文件变化时触发）：
+  - `test-windows`：`windows-2022`、`windows-latest` 上 `go vet` + 单元测试 + 冒烟测试（核对 `hello world\n` 的 MD5/SHA256/SHA512、`-FilePath` 写法、文件不存在时返回非 0）
+  - `test-linux`：`ubuntu-22.04`、`ubuntu-24.04`、`ubuntu-latest` 上同样的 `go vet` + 单元测试 + 冒烟测试（macOS 产物仍交叉编译，暂不跑 macOS runner）
+  - `test-race`：`go test -race ./...`
+  - `test-purego`：`go vet/test -tags purego ./...` + 纯 Go 回退二进制冒烟
+  - `test-goamd64`：`GOAMD64=v1/v2/v3` 三种微架构基线各跑一遍 `go vet` + `go test`
+  - `test-qemu-cpus`：用 `qemu-x86_64` 分别模拟 `qemu64`（无 AVX2）、`Haswell`（AVX2+BMI2 无 SHA-NI）、`Icelake-Server`（带 SHA-NI）、`max`，跑哈希相关测试与二进制冒烟，覆盖检测分支（无 AVX2 回退标准库 / AVX2 汇编 / 有 SHA-NI 交给标准库）
+  - `fuzz-smoke`：`FuzzSHA256AVX2`、`FuzzSHA224AVX2`、`FuzzSHA512AVX2`、`FuzzParseClipboard`、`FuzzParseArgs` 各 fuzz 25 秒
+  - `build`：交叉编译 4 个非 Windows 产物（linux/darwin × amd64/arm64；加上 Windows 共 5 个发布产物）
+- **只改文档不跑 CI**：仅当 `*.go`、`*.s`、`go.mod`、`go.sum` 或工作流文件变化时才触发；README、LICENSE 等改动不会触发（`v*` 标签推送不受此限制，始终走发布流程）
 - **缓存**：通过 `actions/setup-go` 缓存 Go 模块与构建缓存（以 `go.mod` 为缓存键）
 - **推送 `v*` 标签**：
-  - Windows 测试一通过，先发布 **pre-release**（仅含 Windows 版本），即使 macOS 排队 / 失败也能先拿到可用版本
-  - 三平台测试与 5 个平台构建全部通过后，自动打包（Windows `.zip`，Linux / macOS `.tar.gz`，均附 README / LICENSE）、生成 `SHA256SUMS`，并用完整正式版**覆盖**之前的 pre-release
+  - Windows 测试一通过，先发布 **pre-release**（仅含 Windows 版本），即使其余平台排队 / 失败也能先拿到可用版本
+  - 全部测试（含 race / purego / GOAMD64 / QEMU / fuzz）与 5 个平台产物构建全部通过后，自动打包（Windows `.zip`，Linux / macOS `.tar.gz`，均附 README / LICENSE）、生成 `SHA256SUMS`，并用完整正式版**覆盖**之前的 pre-release
 
 </details>
 
 ## 许可证
 
 [MIT](LICENSE) © richsnow
+
+第三方代码：`sha256_openssl_avx2_amd64.s`、`sha512_openssl_avx2_amd64.s` 翻译自 OpenSSL（Apache-2.0），归属与修改说明见 [NOTICE](NOTICE)，许可证全文见 [APACHE-LICENSE-2.0.txt](APACHE-LICENSE-2.0.txt)。
 
 ---
 

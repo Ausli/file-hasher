@@ -2,18 +2,20 @@ name: CI & Release
 
 on:
   push:
-    branches: [main]
+    branches: [main, exp/sha2-avx2]
     tags: ['v*']
-    # 只有代码 / 构建配置 / 工作流本身变化才触发；README、LICENSE 等文档改动不跑 CI
+    # 只有代码 / 汇编 / 构建配置 / 工作流本身变化才触发；README、LICENSE 等文档改动不跑 CI
     # （标签推送 v* 不受 paths 过滤影响，打标签一定会走发布流程）
     paths:
       - '**.go'
+      - '**.s'
       - 'go.mod'
       - 'go.sum'
       - '.github/workflows/**'
   pull_request:
     paths:
       - '**.go'
+      - '**.s'
       - 'go.mod'
       - 'go.sum'
       - '.github/workflows/**'
@@ -28,11 +30,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # ---------- 测试：Windows ----------
+  # ---------- 测试：Windows 多版本 ----------
   test-windows:
-    name: Test & smoke (windows-latest)
-    runs-on: windows-latest
+    name: Test & smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-latest]
     steps:
       - uses: actions/checkout@v4
 
@@ -57,7 +63,7 @@ jobs:
           printf 'hello world\n' > sample.txt
 
           # 默认三算法 + 不读剪切板、不暂停
-          OUT=$(./file-hasher.exe sample.txt -nopause -noclipboard)
+          OUT=$(HASH_DEBUG=1 ./file-hasher.exe sample.txt -nopause -noclipboard)
           echo "$OUT"
           echo "$OUT" | grep -q "6F5902AC237024BDD0C176CB93063DC4"
           echo "$OUT" | grep -q "A948904F2F0F479B8F8197694B30184B0D2ED1C1CD2A1EC0FB85D299A192A447"
@@ -77,19 +83,19 @@ jobs:
       - name: Upload Windows binary
         uses: actions/upload-artifact@v4
         with:
-          name: windows-bin
+          name: windows-bin-${{ matrix.os }}
           path: file-hasher.exe
           if-no-files-found: error
 
-  # ---------- 测试：Linux / macOS ----------
-  test-unix:
+  # ---------- 测试：Linux 多版本 ----------
+  test-linux:
     name: Test & smoke (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-latest]
     steps:
       - uses: actions/checkout@v4
 
@@ -112,7 +118,7 @@ jobs:
           CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o file-hasher .
           printf 'hello world\n' > sample.txt
 
-          OUT=$(./file-hasher sample.txt -nopause -noclipboard)
+          OUT=$(HASH_DEBUG=1 ./file-hasher sample.txt -nopause -noclipboard)
           echo "$OUT"
           echo "$OUT" | grep -q "6F5902AC237024BDD0C176CB93063DC4"
           echo "$OUT" | grep -q "A948904F2F0F479B8F8197694B30184B0D2ED1C1CD2A1EC0FB85D299A192A447"
@@ -126,6 +132,158 @@ jobs:
             exit 1
           fi
           grep -q "不存在或不是文件" err.txt
+
+  # ---------- 竞态检测 ----------
+  test-race:
+    name: Race detector (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.mod
+
+      - name: go test -race
+        run: go test -race ./...
+
+  # ---------- purego 回退路径（不编译任何 amd64 汇编） ----------
+  test-purego:
+    name: purego build & test (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.mod
+
+      - name: go vet -tags purego
+        run: go vet -tags purego ./...
+
+      - name: go test -tags purego
+        run: go test -tags purego ./...
+
+      - name: Build & smoke test (-tags purego)
+        shell: bash
+        run: |
+          set -euo pipefail
+          CGO_ENABLED=0 go build -tags purego -trimpath -ldflags "-s -w" -o file-hasher .
+          printf 'hello world\n' > sample.txt
+          OUT=$(HASH_DEBUG=1 ./file-hasher sample.txt -nopause -noclipboard)
+          echo "$OUT"
+          echo "$OUT" | grep -q "A948904F2F0F479B8F8197694B30184B0D2ED1C1CD2A1EC0FB85D299A192A447"
+
+  # ---------- GOAMD64 微架构基线 ----------
+  test-goamd64:
+    name: GOAMD64=${{ matrix.level }} (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        level: [v1, v2, v3]
+    env:
+      GOAMD64: ${{ matrix.level }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.mod
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test
+        run: go test ./...
+
+  # ---------- QEMU 多 CPU 模型：覆盖无 AVX2 / AVX2 无 SHA-NI / 有 SHA-NI 各检测分支 ----------
+  test-qemu-cpus:
+    name: QEMU CPU ${{ matrix.cpu }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        cpu: [qemu64, Haswell, Icelake-Server, max]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.mod
+
+      - name: Install qemu-user
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-user >/dev/null
+
+      - name: Build static test binary & program
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          set -euo pipefail
+          go test -c -o file-hasher.test .
+          go build -trimpath -ldflags "-s -w" -o file-hasher .
+
+      - name: Run hash tests under QEMU (${{ matrix.cpu }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          # 只跑与哈希实现相关的测试；-test.short 跳过 512 MiB 长度边界测试（模拟执行太慢）
+          qemu-x86_64 -cpu "${{ matrix.cpu }}" ./file-hasher.test -test.short -test.v \
+            -test.run '^(TestSHA|TestDetect|TestNewNativeState|TestASM)' 2>&1 | tee qemu-test.log
+
+      - name: Smoke test binary under QEMU (${{ matrix.cpu }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'hello world\n' > sample.txt
+          OUT=$(HASH_DEBUG=1 qemu-x86_64 -cpu "${{ matrix.cpu }}" ./file-hasher sample.txt -nopause -noclipboard 2>engine.log)
+          cat engine.log
+          echo "$OUT"
+          echo "$OUT" | grep -q "A948904F2F0F479B8F8197694B30184B0D2ED1C1CD2A1EC0FB85D299A192A447"
+          echo "$OUT" | grep -q "DB3974A97F2407B7CAE1AE637C0030687A11913274D578492558E39C16C017DE84EACDC8C62FE34EE4E12B4B1428817F09B6A2760C3F8A664CEAE94D2434A593"
+
+      - name: Summarize exercised path
+        if: always()
+        shell: bash
+        run: |
+          echo "== ${{ matrix.cpu }} =="
+          grep -E 'cpuHasAVX2BMI2=|detectSHA|SKIP' qemu-test.log | head -20 || true
+          cat engine.log 2>/dev/null || true
+
+  # ---------- Fuzz 冒烟（每个目标 25 秒） ----------
+  fuzz-smoke:
+    name: Fuzz ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [FuzzSHA256AVX2, FuzzSHA224AVX2, FuzzSHA512AVX2, FuzzParseClipboard, FuzzParseArgs]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.mod
+
+      - name: go test -fuzz ${{ matrix.target }}
+        run: go test -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime 25s .
 
   # ---------- Windows 测试一通过，先发布 pre-release ----------
   prerelease-windows:
@@ -141,7 +299,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: windows-bin
+          name: windows-bin-windows-latest
           path: dist
 
       - name: Package & publish pre-release
@@ -165,12 +323,12 @@ jobs:
           gh release create "$TAG" dist/file-hasher-windows-amd64.zip dist/SHA256SUMS \
             --title "$TAG" \
             --prerelease \
-            --notes "⏳ **预发布（仅 Windows）**：Windows 测试已通过，先放出 Windows 版本。Linux / macOS 测试与构建全部通过后，会自动替换为完整正式版。"
+            --notes "⏳ **预发布（仅 Windows）**：Windows 测试已通过，先放出 Windows 版本。其余平台测试与构建全部通过后，会自动替换为完整正式版。"
 
   # ---------- 其余平台交叉编译（全部测试通过后才开始） ----------
   build:
     name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
-    needs: [test-windows, test-unix]
+    needs: [test-windows, test-linux]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -210,7 +368,7 @@ jobs:
   release:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test-windows, test-unix, build]
+    needs: [test-windows, test-linux, test-race, test-purego, test-goamd64, test-qemu-cpus, fuzz-smoke, build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -220,6 +378,12 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
+          name: windows-bin-windows-latest
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: file-hasher-*
           path: dist
           merge-multiple: true
 

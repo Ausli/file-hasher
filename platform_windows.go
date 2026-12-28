@@ -150,250 +150,26 @@ func readClipboardText() (string, error) {
 	return syscall.UTF16ToString(unsafe.Slice((*uint16)(uintptrToPointer(base)), n)), nil
 }
 
-// ---------------------------------------------------------------- OpenSSL EVP 引擎
+// ---------------------------------------------------------------- 哈希引擎
 
-type evpEngine struct {
-	ctxNew, ctxFree, initEx, update, finalEx *syscall.LazyProc
-	md                                       map[string]*syscall.LazyProc
-	path                                     string // 实际加载的 DLL 路径
-	version                                  string // 例如 "OpenSSL 4.1.1 1 Dec 2026"
-}
-
-type evpState struct {
-	e    *evpEngine
-	ctx  uintptr
-	out  [64]byte
-	name string
-}
-
-func (s *evpState) Write(p []byte) error {
-	if len(p) == 0 {
-		return nil
-	}
-	r, _, _ := s.e.update.Call(s.ctx, uintptr(unsafe.Pointer(&p[0])), uintptr(len(p)))
-	if r != 1 {
-		return errors.New("EVP_DigestUpdate 失败")
-	}
-	return nil
-}
-
-func (s *evpState) Sum() []byte {
-	var outlen uint32
-	r, _, _ := s.e.finalEx.Call(s.ctx, uintptr(unsafe.Pointer(&s.out[0])), uintptr(unsafe.Pointer(&outlen)))
-	if r != 1 || outlen == 0 || outlen > 64 {
-		return nil
-	}
-	res := make([]byte, outlen)
-	copy(res, s.out[:outlen])
-	return res
-}
-
-func (s *evpState) Close() {
-	if s.ctx != 0 {
-		s.e.ctxFree.Call(s.ctx)
-		s.ctx = 0
-	}
-}
-
-func (e *evpEngine) New(name string) (hashState, error) {
-	mdProc, ok := e.md[name]
-	if !ok {
-		return nil, fmt.Errorf("不支持的算法: %s", name)
-	}
-	mdPtr, _, _ := mdProc.Call()
-	if mdPtr == 0 {
-		return nil, fmt.Errorf("OpenSSL 不提供算法 %s", name)
-	}
-	ctx, _, _ := e.ctxNew.Call()
-	if ctx == 0 {
-		return nil, errors.New("EVP_MD_CTX_new 失败")
-	}
-	if r, _, _ := e.initEx.Call(ctx, mdPtr, 0); r != 1 {
-		e.ctxFree.Call(ctx)
-		return nil, fmt.Errorf("EVP_DigestInit_ex 失败 (%s)", name)
-	}
-	return &evpState{e: e, ctx: ctx, name: name}, nil
-}
-
-// openSSLPathCandidates 按优先级列出所有可能位置的 libcrypto DLL：
+// newStateFactory：Windows 与 Linux / macOS 使用同一套实现——Go 标准库 + 翻译自
+// OpenSSL 的 AVX2 SHA-2 汇编（sha256_openssl_avx2_amd64.s / sha512_openssl_avx2_amd64.s）：
+//   - SHA224/SHA256：无 SHA-NI、有 AVX2+BMI2 的 amd64 CPU 用 AVX2 汇编；
+//     有 SHA-NI 时交给 Go 标准库（标准库自带 SHA-NI 汇编，更快）；
+//   - SHA384/SHA512：有 AVX2+BMI2 的 amd64 CPU 用 AVX2 汇编，否则用 Go 标准库；
+//   - MD5 / SHA1：Go 标准库（SHA1 含 AVX2 汇编）。
 //
-//  1. 环境变量 HASH_OPENSSL_DLL 指定的路径（手动强制某个版本）
-//  2. exe 同目录（放什么用什么的最高优先级）
-//  3. OpenSSL 官方安装包的默认位置（OpenSSL-Win64\bin）
-//  4. PATH 各目录里的 4.x 版（libcrypto-4-x64.dll，OpenSSL 4.0 起库名改为 4）
-//  5. Git for Windows 自带的 3.x 版
-//  6. PATH 各目录里的 3.x 版（含 Git\cmd 旁边的 mingw64\bin）
-//  7. 最后交给系统默认搜索规则
-func openSSLPathCandidates() []string {
-	var out []string
-	seen := make(map[string]bool)
-	add := func(p string) {
-		if p == "" {
-			return
-		}
-		key := strings.ToLower(filepath.Clean(p))
-		if seen[key] {
-			return
-		}
-		seen[key] = true
-		out = append(out, p)
-	}
-	addDir := func(dir string, names ...string) {
-		if dir == "" {
-			return
-		}
-		for _, n := range names {
-			add(filepath.Join(dir, n))
-		}
-	}
-
-	if p := strings.TrimSpace(os.Getenv("HASH_OPENSSL_DLL")); p != "" {
-		add(p)
-	}
-
-	if exe, err := os.Executable(); err == nil {
-		addDir(filepath.Dir(exe), "libcrypto-4-x64.dll", "libcrypto-4.dll", "libcrypto-3-x64.dll", "libcrypto-3.dll")
-	}
-
-	for _, env := range []string{"ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"} {
-		if base := os.Getenv(env); base != "" {
-			addDir(filepath.Join(base, "OpenSSL-Win64", "bin"), "libcrypto-4-x64.dll", "libcrypto-4.dll", "libcrypto-3-x64.dll", "libcrypto-3.dll")
-			addDir(filepath.Join(base, "OpenSSL-Win32", "bin"), "libcrypto-3.dll", "libcrypto-3-x64.dll")
-		}
-	}
-
-	var pathDirs []string
-	for _, d := range filepath.SplitList(os.Getenv("PATH")) {
-		d = strings.Trim(strings.TrimSpace(d), `"`)
-		if d != "" {
-			pathDirs = append(pathDirs, d)
-		}
-	}
-
-	// 整个 PATH 先找一遍 4.x（新版本优先，不受 PATH 里其他软件自带的旧 3.x 干扰）
-	for _, d := range pathDirs {
-		addDir(d, "libcrypto-4-x64.dll", "libcrypto-4.dll")
-	}
-
-	// Git for Windows 自带的 3.x
-	for _, env := range []string{"ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"} {
-		if base := os.Getenv(env); base != "" {
-			addDir(filepath.Join(base, "Git", "mingw64", "bin"), "libcrypto-3-x64.dll", "libcrypto-3.dll")
-		}
-	}
-	if local := os.Getenv("LOCALAPPDATA"); local != "" {
-		addDir(filepath.Join(local, "Programs", "Git", "mingw64", "bin"), "libcrypto-3-x64.dll", "libcrypto-3.dll")
-	}
-
-	// 再在整个 PATH 里找 3.x
-	for _, d := range pathDirs {
-		addDir(d, "libcrypto-3-x64.dll", "libcrypto-3.dll")
-		if strings.EqualFold(filepath.Base(filepath.Clean(d)), "cmd") {
-			addDir(filepath.Join(filepath.Dir(filepath.Clean(d)), "mingw64", "bin"), "libcrypto-3-x64.dll", "libcrypto-3.dll")
-		}
-	}
-
-	add("libcrypto-4-x64.dll")
-	add("libcrypto-3-x64.dll")
-	add("libcrypto-3.dll")
-	return out
-}
-
-// loadOpenSSL 依次尝试候选 DLL，返回第一个能加载且导出函数齐全的 OpenSSL 引擎。
-func loadOpenSSL() *evpEngine {
-	for _, path := range openSSLPathCandidates() {
-		if filepath.IsAbs(path) {
-			if _, err := os.Stat(path); err != nil {
-				continue
-			}
-		}
-		dll := syscall.NewLazyDLL(path)
-		if err := dll.Load(); err != nil {
-			continue
-		}
-		e := &evpEngine{
-			ctxNew:  dll.NewProc("EVP_MD_CTX_new"),
-			ctxFree: dll.NewProc("EVP_MD_CTX_free"),
-			initEx:  dll.NewProc("EVP_DigestInit_ex"),
-			update:  dll.NewProc("EVP_DigestUpdate"),
-			finalEx: dll.NewProc("EVP_DigestFinal_ex"),
-			md: map[string]*syscall.LazyProc{
-				"MD5":    dll.NewProc("EVP_md5"),
-				"SHA1":   dll.NewProc("EVP_sha1"),
-				"SHA256": dll.NewProc("EVP_sha256"),
-				"SHA384": dll.NewProc("EVP_sha384"),
-				"SHA512": dll.NewProc("EVP_sha512"),
-			},
-			path: path,
-		}
-		ok := true
-		for _, p := range []*syscall.LazyProc{e.ctxNew, e.ctxFree, e.initEx, e.update, e.finalEx} {
-			if err := p.Find(); err != nil {
-				ok = false
-				break
-			}
-		}
-		if ok {
-			for _, p := range e.md {
-				if err := p.Find(); err != nil {
-					ok = false
-					break
-				}
-			}
-		}
-		if !ok {
-			continue
-		}
-		// 读取版本字符串（OpenSSL_version(OPENSSL_VERSION=0)）
-		if p := dll.NewProc("OpenSSL_version"); p.Find() == nil {
-			if r, _, _ := p.Call(0); r != 0 {
-				e.version = cString(r)
-			}
-		}
-		return e
-	}
-	return nil
-}
-
-// cString 读取 Win32 返回的以 0 结尾的 ANSI 字符串指针。
-func cString(p uintptr) string {
-	base := uintptr(uintptrToPointer(p))
-	const maxLen = 256
-	n := 0
-	for n < maxLen {
-		if *(*byte)(uintptrToPointer(base + uintptr(n))) == 0 {
-			break
-		}
-		n++
-	}
-	if n == 0 {
-		return ""
-	}
-	return string(unsafe.Slice((*byte)(uintptrToPointer(base)), n))
-}
-
-// newStateFactory 返回创建哈希状态的函数；环境变量 HASH_ENGINE=go/openssl 可强制指定引擎（测试用），
-// HASH_DEBUG=1 会在 stderr 打印实际使用的引擎和 DLL 路径。
+// 不再动态加载 libcrypto DLL：去掉外部依赖与 DLL 搜索路径劫持面，行为跨平台一致。
+// HASH_DEBUG=1 会在 stderr 打印实际使用的引擎。
 func newStateFactory() func(string) (hashState, error) {
-	pref := strings.ToLower(strings.TrimSpace(os.Getenv("HASH_ENGINE")))
-	debug := strings.TrimSpace(os.Getenv("HASH_DEBUG")) != ""
-	if pref != "go" {
-		if eng := loadOpenSSL(); eng != nil {
-			if debug {
-				fmt.Fprintf(os.Stderr, "[engine] %s (%s)\n", eng.version, eng.path)
-			}
-			return eng.New
-		}
-		if pref == "openssl" {
-			return func(string) (hashState, error) {
-				return nil, errors.New("未找到 libcrypto-4-x64.dll / libcrypto-3-x64.dll")
-			}
+	if strings.TrimSpace(os.Getenv("HASH_DEBUG")) != "" {
+		if nativeHashAvailable() {
+			fmt.Fprintf(os.Stderr, "[engine] Go 标准库 + AVX2 %s 汇编\n", strings.Join(nativeAlgorithms(), "/"))
+		} else {
+			fmt.Fprintln(os.Stderr, "[engine] Go 标准库")
 		}
 	}
-	if debug {
-		fmt.Fprintln(os.Stderr, "[engine] Go 标准库")
-	}
-	return newStdState
+	return newNativeState
 }
 
 // ---------------------------------------------------------------- 右键菜单安装（当前用户，无需管理员）
@@ -456,7 +232,7 @@ func regDeleteSubkey(path string) error {
 
 // installMenu 写入/覆盖当前用户的右键菜单项。菜单只有一个入口，模式二选一：
 //   - regular（默认）：常规，MD5 + SHA256 + SHA512
-//   - all：全部算法，MD5 + SHA1 + SHA256 + SHA384 + SHA512
+//   - all：全部算法，MD5 + SHA1 + SHA224 + SHA256 + SHA384 + SHA512
 //
 // 重复执行会用新配置覆盖旧配置。
 func installMenu(mode string) (string, error) {
@@ -467,7 +243,7 @@ func installMenu(mode string) (string, error) {
 		extra = ""
 	case "all", "full", "全部":
 		label = "查看文件哈希（全部）"
-		extra = " -a MD5,SHA1,SHA256,SHA384,SHA512"
+		extra = " -a MD5,SHA1,SHA224,SHA256,SHA384,SHA512"
 	default:
 		return "", fmt.Errorf("未知模式: %s（可选: regular / all）", mode)
 	}
