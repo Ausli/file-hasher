@@ -33,6 +33,7 @@ jobs:
   # ---------- 测试：Windows 多版本 ----------
   test-windows:
     name: Test & smoke (${{ matrix.os }})
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     strategy:
@@ -90,15 +91,16 @@ jobs:
             file-hasher-gui.exe
           if-no-files-found: error
 
-  # ---------- 测试：Linux 多版本 ----------
-  test-linux:
+  # ---------- 测试：Linux / macOS 多版本 ----------
+  test-unix:
     name: Test & smoke (${{ matrix.os }})
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-latest]
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-latest, macos-14, macos-15, macos-latest]
     steps:
       - uses: actions/checkout@v4
 
@@ -139,6 +141,7 @@ jobs:
   # ---------- 竞态检测 ----------
   test-race:
     name: Race detector (ubuntu-latest)
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -156,6 +159,7 @@ jobs:
   # ---------- purego 回退路径（不编译任何 amd64 汇编） ----------
   test-purego:
     name: purego build & test (ubuntu-latest)
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -186,6 +190,7 @@ jobs:
   # ---------- GOAMD64 微架构基线 ----------
   test-goamd64:
     name: GOAMD64=${{ matrix.level }} (ubuntu-latest)
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -212,6 +217,7 @@ jobs:
   # ---------- QEMU 多 CPU 模型：覆盖无 AVX2 / AVX2 无 SHA-NI / 有 SHA-NI 各检测分支 ----------
   test-qemu-cpus:
     name: QEMU CPU ${{ matrix.cpu }}
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -276,6 +282,7 @@ jobs:
   # ---------- Fuzz 冒烟（每个目标 25 秒） ----------
   fuzz-smoke:
     name: Fuzz ${{ matrix.target }}
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -299,11 +306,42 @@ jobs:
       - name: go test -fuzz ${{ matrix.target }}
         run: go test -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime 25s ${{ matrix.pkg }}
 
-  # ---------- Windows 测试一通过，先发布 pre-release ----------
+  # ---------- 发布构建：Windows（仅 tag；测试已在 main 上跑过） ----------
+  build-windows:
+    name: Build Windows binaries (tag)
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.mod
+
+      - name: Build
+        shell: bash
+        run: |
+          set -euo pipefail
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o file-hasher.exe .
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H=windowsgui" -o file-hasher-gui.exe ./gui
+
+      - name: Upload Windows binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-bin-windows-latest
+          path: |
+            file-hasher.exe
+            file-hasher-gui.exe
+          if-no-files-found: error
+
+  # ---------- Windows 构建完成就发 pre-release（仅 tag） ----------
   prerelease-windows:
     name: Publish Windows pre-release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test-windows]
+    needs: [build-windows]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -342,7 +380,7 @@ jobs:
   # ---------- 其余平台交叉编译（全部测试通过后才开始） ----------
   build:
     name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
-    needs: [test-windows, test-linux]
+    # 不依赖测试 job：main 上测试与构建并行；tag 上测试跳过、只做发布构建
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -382,7 +420,7 @@ jobs:
   release:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test-windows, test-linux, test-race, test-purego, test-goamd64, test-qemu-cpus, fuzz-smoke, build]
+    needs: [build-windows, build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
