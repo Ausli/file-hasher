@@ -393,14 +393,32 @@ func newStateFactory() func(string) (hashState, error) {
 				return eng.New
 			}
 			if nativeHashAvailable() {
-				if debug {
-					fmt.Fprintf(os.Stderr, "[engine] %s 使用自研 AVX2 汇编，其余算法使用 OpenSSL\n", strings.Join(nativeAlgorithms(), "/"))
-				}
-				return func(name string) (hashState, error) {
-					if h := newNativeHash(name); h != nil {
-						return &stdState{h}, nil
+				nativeAlgs := nativeAlgorithms()
+				if cpuHasSHA512Ext() {
+					// OpenSSL 4.x 在支持 SHA512 扩展的 CPU 上会走硬件汇编（vsha512rnds2），
+					// 比 AVX2 快得多；SHA384/SHA512 交给 OpenSSL，其余继续用自研 AVX2。
+					filtered := make([]string, 0, len(nativeAlgs))
+					for _, a := range nativeAlgs {
+						if a != "SHA384" && a != "SHA512" {
+							filtered = append(filtered, a)
+						}
 					}
-					return eng.New(name)
+					nativeAlgs = filtered
+				}
+				if len(nativeAlgs) > 0 {
+					if debug {
+						fmt.Fprintf(os.Stderr, "[engine] %s 使用自研 AVX2 汇编，其余算法使用 OpenSSL\n", strings.Join(nativeAlgs, "/"))
+					}
+					useOpenSSLSHA512Ext := cpuHasSHA512Ext()
+					return func(name string) (hashState, error) {
+						if useOpenSSLSHA512Ext && (name == "SHA384" || name == "SHA512") {
+							return eng.New(name)
+						}
+						if h := newNativeHash(name); h != nil {
+							return &stdState{h}, nil
+						}
+						return eng.New(name)
+					}
 				}
 			}
 			return eng.New

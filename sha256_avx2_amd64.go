@@ -24,6 +24,7 @@ var (
 	cpuFeatOnce  sync.Once
 	hasAVX2BMI2  bool
 	hasSHA256Ext bool
+	hasSHA512Ext bool
 )
 
 func detectCPUFeatures() {
@@ -39,16 +40,28 @@ func detectCPUFeatures() {
 	if xcr0, _ := xgetbv(); xcr0&0x6 != 0x6 { // XMM + YMM 状态
 		return
 	}
-	_, b7, _, _ := cpuid(7, 0)
+	a7, b7, _, _ := cpuid(7, 0)
 	const avx2, bmi1, bmi2, sha = 1 << 5, 1 << 3, 1 << 8, 1 << 29
 	hasAVX2BMI2 = b7&avx2 != 0 && b7&bmi1 != 0 && b7&bmi2 != 0
 	hasSHA256Ext = b7&sha != 0
+	// CPUID leaf 7 subleaf 1 EAX bit 0 = Intel SHA512 扩展（vsha512rnds2/msg1/msg2）。
+	if a7 >= 1 {
+		a71, _, _, _ := cpuid(7, 1)
+		hasSHA512Ext = a71&1 != 0
+	}
 }
 
 // cpuHasAVX2BMI2 报告 CPU + 操作系统是否支持 AVX2 + BMI1 + BMI2（不关心 SHA-NI）。
 func cpuHasAVX2BMI2() bool {
 	cpuFeatOnce.Do(detectCPUFeatures)
 	return hasAVX2BMI2
+}
+
+// cpuHasSHA512Ext 报告 CPU 是否支持 Intel SHA512 扩展（vsha512rnds2/msg1/msg2）。
+// Windows 自动模式在支持该扩展时会让 SHA384/SHA512 走 OpenSSL 的硬件汇编路径。
+func cpuHasSHA512Ext() bool {
+	cpuFeatOnce.Do(detectCPUFeatures)
+	return hasSHA512Ext
 }
 
 // detectSHA256AVX2 判断是否可以用自研的 AVX2 压缩函数（SHA224/SHA256 共用）：

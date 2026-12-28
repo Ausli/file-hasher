@@ -8,6 +8,7 @@ import "hash"
 func detectSHA224AVX2() bool { return false }
 func detectSHA256AVX2() bool { return false }
 func detectSHA512AVX2() bool { return false }
+func cpuHasSHA512Ext() bool  { return false }
 
 func sha224NativeAvailable() bool { return false }
 func sha256NativeAvailable() bool { return false }
