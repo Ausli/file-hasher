@@ -16,7 +16,9 @@
 //     lea -64(%rsi),%rsi），语义与指令序列与原版一致；块 A 结束后从栈上恢复 %rsi = inp+64；
 //   - vmovdqa 改为 vmovdqu（避免对栈帧对齐的假设，性能相同）；
 //   - cmoveq %rsp,%r12 改为先用 leaq 把虚拟 RSP0 地址放进 R13 再 cmov（保持标志位）；
-//   - 入口按 Go 调用约定读取 state/data 参数，入口处预存 ctx/inp/end 与块 B 循环边界。
+//   - 入口按 Go 调用约定读取 state/data 参数，入口处预存 ctx/inp/end 与块 B 循环边界；
+//     并将 data_len 向下取整到 64 字节倍数（不足 64 字节直接返回，不读输入、不改 state），
+//     避免误传空/非对齐长度时越界读取。
 
 #include "textflag.h"
 #include "funcdata.h"
@@ -184,6 +186,8 @@ TEXT ·sha256BlockAVX2(SB), NOSPLIT, $640-32
 	MOVQ state+0(FP), DI
 	MOVQ data_base+8(FP), SI
 	MOVQ data_len+16(FP), DX
+	ANDQ $-64, DX
+	JZ ossl_done_avx2
 	ADDQ SI, DX
 	MOVQ DI, 576(SP) // ctx（原 RSP0+64）
 	MOVQ SI, 584(SP) // inp（原 RSP0+72）

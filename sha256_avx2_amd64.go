@@ -14,6 +14,9 @@ func cpuid(eax, ecx uint32) (a, b, c, d uint32)
 //go:noescape
 func xgetbv() (eax, edx uint32)
 
+// sha256BlockAVX2 压缩 data 中完整的 64 字节块（len(data) 向下取整到 64 的倍数；
+// 不足 64 字节时不做任何事）。调用方传入的切片必须覆盖这些完整块。
+//
 //go:noescape
 func sha256BlockAVX2(state *[8]uint32, data []byte)
 

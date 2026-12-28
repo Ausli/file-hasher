@@ -25,11 +25,11 @@
 ### 文件现状
 
 生产代码（无构建标签）：
-- `sha256_openssl_avx2_amd64.s` — **生产用 SHA256 AVX2 压缩函数**，逐指令翻译自 OpenSSL `sha256_block_data_order_avx2`（Apache-2.0，含归属头）
+- `sha256_openssl_avx2_amd64.s` — **生产用 SHA256 AVX2 压缩函数**，逐指令翻译自 OpenSSL `sha256_block_data_order_avx2`（Apache-2.0，含归属头）；入口已加边界保护（`len(data)` 向下取整到 64 的倍数，不足 64 字节直接返回）
 - `sha256_avx2_amd64.go` — CPUID/XGETBV 特性检测、`sha256AVX2Digest`（调用 `sha256BlockAVX2`，即上面的翻译版）、`detectSHA256AVX2`（有 SHA-NI 时让位标准库/OpenSSL）
 - `cpu_amd64.s`、`sha256_native_other.go` — CPUID 辅助与跨平台回退桩
 - `main.go`、`platform_unix.go`、`platform_windows.go` — 缓冲池、混合引擎、剪贴板手写解析、`chunkSize` 校验等
-- `sha256_avx2_amd64_test.go`、`safety_test.go`、`main_test.go` — 正确性/对抗性安全/原有测试
+- `sha256_avx2_amd64_test.go`、`sha256_guardpage_amd64_test.go`、`guardpage_windows_test.go`、`guardpage_unix_test.go`、`safety_test.go`、`main_test.go` — 正确性/边界/保护页/对抗性安全/原有测试
 - `NOTICE`、`APACHE-LICENSE-2.0.txt` — OpenSSL 衍生代码归属与许可证全文
 - `README.md`、`docs/sha256-avx2-report.md`、`docs/sha256-avx2-worklog.md`
 
@@ -266,3 +266,53 @@ GitHub 推送/拉取走本机代理（foreign-web-proxy 技能）：`git -c http
 - 翻译器脚本（把 GAS 转 Plan 9 的一次性工具）在临时目录、未提交；`sha256_openssl_avx2_amd64.s` 已是静态文件，文件头有完整来源与修改说明
 - 尚未做 4 GiB 以上文件实机测试（2^32 bit 长度边界已覆盖）
 - 若有新的 CPU 型号想验证，直接推一次触发 bench workflow 即可（同 job 配对比值是可靠指标）
+
+---
+
+## 7. 最终对抗性安全实验（新 SHA256 实现的边界）
+
+目标：对最终生产实现（`sha256_openssl_avx2_amd64.s` 翻译版 + `sha256AVX2Digest` 状态机）做最后一轮边界对抗。
+
+### 7.1 方法与结果
+
+| 实验 | 方法 | 结果 |
+|---|---|---|
+| 压缩函数长度边界 | 直接调用 `sha256BlockAVX2`：nil、0..63 字节、非 64 倍数 64..257、块数 1..129 | **发现并修复一个真实边界缺陷**（见 7.2）；修复后全部通过 |
+| 保护页（Windows） | `VirtualAlloc` 分配 3 页，前后 `VirtualProtect(PAGE_NOACCESS)`；中间页放数据/state | 通过，无越界读写 |
+| 保护页（Linux/macOS） | `mmap` 3 页 `PROT_NONE`，中间 `mprotect(PROT_READ|PROT_WRITE)` | 已交叉编译验证，待 CI 实跑 |
+| 摘要保护页穷举 | 长度 0..4096 全部末尾紧贴尾部保护页（起点覆盖所有 0..63 非对齐偏移）；页首起始；多种切分 + 零长度写入 | 全部与标准库一致，无越界读 |
+| 直接压缩保护页 | 1..64 块数据末尾贴保护页 / 页首贴保护页；state 紧贴前/后保护页；短/非倍数贴保护页 | 全部通过（state 读写恰好 32 字节） |
+| 摘要切分穷举 | 0..200 字节所有二段切分（约 2 万种）+ 逐字节写入 + 零长度写入穿插 + 中途/重复 Sum | 全部与标准库一致 |
+| Reset / Sum 契约 | 陈旧缓冲 Reset、调用方缓冲写入后篡改、Sum 追加前缀、修改 Sum 返回值、Sum 后继续写、空摘要、Write 返回值 | 全部通过 |
+| 并发回溯/GC 压力 | 4 goroutine 反复哈希 256 KiB（含中途 Sum）；主线程循环 `runtime.Stack(all=true)` + `runtime.GC` 300 ms | 全部正确，无崩溃/回溯异常 |
+| 汇编静态审计 | 解析所有 `(SP)` 偏移；反汇编确认 BP 保存/恢复 | 所有 SP 偏移 64..623（帧 640），最大写 616+8=624 < 640；`PUSHQ BP; MOVQ SP,BP` 序言 + `ADDQ $640,SP; POPQ BP; RET` 收尾自动恢复 BP |
+| 测试编译/竞态 | `go vet`、`go test ./...`、`go test -race -short ./...`、跨平台 `go test -c` | 全通过；linux/amd64、darwin/amd64、darwin/arm64、windows/amd64 均 exit=0 |
+| Fuzz | 强化 `FuzzSHA256AVX2`（中途 Sum、零长度写入、新种子）；20 s | PASS，153,956 execs / 30 interesting；本机 Windows fuzz 执行计数仍会中途停滞（旧实现同样，环境问题） |
+
+### 7.2 发现并修复的边界缺陷
+
+**现象（修复前探针实测）**：
+- `sha256BlockAVX2(&h, nil)`（len=0）→ `signal 0xc0000005 addr=0x0`，访问空指针崩溃（`sha256_openssl_avx2_amd64.s:212`）。
+- `sha256BlockAVX2(&h, make([]byte, 1))` / len=63 → state 被修改（输出随机值），实际把输入按 128 字节处理并越界读取。
+- 一般地，非 64 倍数长度会越界读到下一个 128 字节边界（如 len=65 读 128 字节）。
+
+**根因**：OpenSSL 原函数假设块数 > 0 且长度为 64 字节倍数（其调用方保证），翻译时保持了该假设，入口无校验；生产摘要路径（`Write`/`Sum`）确实只传 64/128 的倍数，所以生产路径不会触发，但内部函数契约不设防，属于潜在越界读风险（未来调用方误用即崩溃/读越界）。
+
+**修复**：在 `sha256_openssl_avx2_amd64.s` 入口加 3 条指令：
+```asm
+MOVQ data_len+16(FP), DX
+ANDQ $-64, DX        // 只保留完整 64 字节块
+JZ ossl_done_avx2    // len < 64：不读输入、不改 state，VZEROUPPER; RET
+```
+并在文件头注释与 `sha256_avx2_amd64.go` 声明注释写明边界语义：`len(data)` 向下取整到 64 的倍数，不足 64 字节不做任何事。每次调用只多 2 条指令（约 1 cycle），生产按 4 MiB 块调用，开销可忽略。
+
+**回归测试**：`TestSHA256AVX2BlockBoundary`（nil/短输入无操作、非倍数向下取整、块数 1..129）、`TestSHA256AVX2GuardPageDirect`（短/非倍数贴保护页不越界读）。
+
+### 7.3 其他边界检查结论
+
+- 摘要状态机对 padding 边界（55/56/57/63/64/65/119/120/127/128/129）、任意二段切分、逐字节写入、零长度写入、中途/重复 Sum、Reset 陈旧数据、调用方缓冲篡改、Sum 前缀/返回值独立全部正确。
+- 汇编内部使用 BP 作 K 表/循环指针，但 Go 汇编器自动生成 `PUSHQ BP; MOVQ SP,BP` 序言与 `ADDQ $640,SP; POPQ BP; RET` 收尾，调用者 BP 被恢复；函数为 NOSPLIT 且不含安全点，Go 异步抢占明确排除汇编函数（`FuncFlagAsm`），回溯用 PC/SP+funcspdelta 而非当前 BP，并发 `runtime.Stack` + GC 压力测试通过。
+- 汇编所有栈访问都在 640 字节帧内（偏移 64..623），dummy 块指针 `SP+512..575` 与 ctx `SP+576` 不重叠，且读取发生在写入窗口之前。
+- 剩余假设：`sha256AVX2Digest` 与标准库 `hash.Hash` 一样不支持同一实例并发使用（不同实例并发安全，已测）；零值 `sha256AVX2Digest` 需先 `Reset`（与标准库 digest 一致，`newSHA256Native` 已调用）；消息长度上限为 SHA-256 规范上限 2^61−1 字节，`len<<3` 对合法范围不会溢出。
+
+新增/修改文件：`sha256_openssl_avx2_amd64.s`（入口保护 + 注释）、`sha256_avx2_amd64.go`（声明注释）、`sha256_avx2_amd64_test.go`（4 个新测试 + 强化 Fuzz）、`sha256_guardpage_amd64_test.go`、`guardpage_windows_test.go`、`guardpage_unix_test.go`。

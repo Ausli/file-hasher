@@ -130,12 +130,17 @@
 | goroutine / 句柄 / 堆泄漏 | 100 轮：正常三算法 + 状态创建失败 + 文件不存在 + 目录路径 | goroutine 2→2；HeapAlloc 622032→378800；HeapObjects 628→628；`os.Remove` 成功（无句柄泄漏） |
 | 并发压力 + 竞态 | 8 goroutine × 15 轮，5 种 chunkSize（64 B..1 MB）混合 `newStdState`/`newNativeState`；`go test -race -short ./...` | 结果全部一致；**无 data race** |
 | 非对齐 / 多块 | 切片偏移 0..63 × 1..1001 块；直接调压缩函数偏移 0..7 × 1..33 块（含奇数块单块路径） | 全部与标准库一致 |
+| 压缩函数长度边界（新增） | 直接调用：nil、0..63 字节、非 64 倍数 64..257；块数 1..129 | 发现并修复：修复前 len=0 访问地址 0 崩溃、len=1/63 越界读并污染 state；修复后短输入无操作、非倍数只处理完整块，全部正确 |
+| 保护页边界（新增） | Windows `VirtualAlloc` / Linux·macOS `mmap` 前后 `PROT_NONE` 保护页：摘要长度 0..4096 末尾贴页、页首起始、多种切分；直接压缩 1..64 块末尾/起始贴页；state 贴页边界；短/非倍数贴页 | 修复后全部通过，无输入/state 越界读写 |
+| 摘要切分穷举（新增） | 0..200 字节所有二段切分（约 2 万种）+ 逐字节写入 + 零长度写入穿插 + 中途/重复 Sum | 全部与标准库一致 |
+| Reset / Sum 契约（新增） | 陈旧缓冲 Reset、调用方缓冲写入后篡改、Sum 追加前缀、修改 Sum 返回值、Sum 后继续写、空摘要、Write 返回值 | 全部通过 |
+| 并发回溯 / GC 压力（新增） | 4 goroutine 反复哈希 256 KiB + 中途 Sum；主线程循环 `runtime.Stack(all)` + `runtime.GC` 300 ms | 全部正确，无崩溃/回溯异常 |
 | 大长度边界 | 512 MiB（= 2^32 bit）与 512 MiB+1 字节（另测过 -1 字节） | 与标准库一致，验证 64 位长度字段与填充编码 |
 | 非法缓冲大小 | `chunkSize` 0 / -1 / -4096 | 立即返回错误，不再挂起 |
 | 畸形 CLI 参数 | 16 类：超长数字、负数、边界 4095/4096/64MB+1、重复文件、4096 个 `-`、NUL、超长 `-a` 等 | `parseArgs` 不 panic |
 | 病态剪贴板文本 | 7 种 1–2 MB 输入（全 `a`、全 `0`、`sha256:` 重复、`sha256 (` 重复、全空格、`f…f a…a` 等） | 修复前 0.96–2.09 s → 修复后 **0.5–5 ms** |
 | 新旧解析对拍 | 旧正则实现留作基准：随机生成 2 万条结构化输入 + 保留 4000 条回归 + 差分 Fuzz | 0 差异 |
-| Fuzz（覆盖率引导） | `FuzzSHA256AVX2` 1,297,943 次；`FuzzParseClipboard` 2,009,206 次；`FuzzParseArgs` 1,492,873 次；差分 Fuzz 322,508 次 | 全部通过，0 mismatch / 0 panic |
+| Fuzz（覆盖率引导） | `FuzzSHA256AVX2` 1,297,943 次（强化后 20 s 又跑 153,956 次）；`FuzzParseClipboard` 2,009,206 次；`FuzzParseArgs` 1,492,873 次；差分 Fuzz 322,508 次 | 全部通过，0 mismatch / 0 panic |
 
 ### 4.1 实验与测试函数对照
 
@@ -151,18 +156,23 @@
 | 新旧解析对拍 | `TestParseClipboardMatchesReference`、`FuzzParseClipboard`（`safety_test.go`） | 旧正则实现作基准 |
 | AVX2 SHA256 正确性 | `TestSHA256AVX2KnownVectors`、`TestSHA256AVX2MatchesStdlib`、`TestSHA256AVX2BlockDirect`、`TestNewNativeStateMatchesStdlib`（`sha256_avx2_amd64_test.go`） | 对拍标准库 |
 | 非对齐 / 多块 | `TestSHA256AVX2UnalignedAndManyBlocks`（`sha256_avx2_amd64_test.go`） | 偏移 0..63 × 1..1001 块 |
+| 压缩函数长度边界 | `TestSHA256AVX2BlockBoundary`（`sha256_avx2_amd64_test.go`） | nil/短输入无操作、非 64 倍数向下取整、块数 1..129 |
+| 摘要切分穷举 | `TestSHA256AVX2DigestExhaustiveSplits`（`sha256_avx2_amd64_test.go`） | 0..200 字节全部二段切分 + 逐字节 + 零长度 + 中途 Sum |
+| Reset / Sum 语义 | `TestSHA256AVX2DigestResetAndSumSemantics`（`sha256_avx2_amd64_test.go`） | 陈旧缓冲、调用方篡改、Sum 追加/返回值、空摘要 |
+| 并发回溯 / GC 压力 | `TestSHA256AVX2ConcurrentStress`（`sha256_avx2_amd64_test.go`） | 4 goroutine + `runtime.Stack(all)` + `runtime.GC` |
+| 保护页边界 | `TestSHA256AVX2GuardPageDigest`、`TestSHA256AVX2GuardPageDirect`（`sha256_guardpage_amd64_test.go`） | 平台辅助：`guardpage_windows_test.go` / `guardpage_unix_test.go` |
 | 512 MiB 长度边界 | `TestSHA256AVX2LargeLengthBoundary`（`sha256_avx2_amd64_test.go`） | `-short` 跳过，默认跑 |
 | Fuzz：SHA256 | `FuzzSHA256AVX2`（`sha256_avx2_amd64_test.go`） | 随机切分写入对拍 |
 | Fuzz：CLI 参数 | `FuzzParseArgs`（`safety_test.go`） | 不 panic |
 
 ## 5. 正确性与兼容性验证
 
-- `go test ./...`（含新增对拍/对抗/Fuzz 种子测试）：通过，~8.5 s
-- `go test -race -short ./...`：通过，~13.3 s
+- `go test ./...`（含新增对拍/对抗/Fuzz 种子测试）：通过，~11.3 s
+- `go test -race -short ./...`：通过，~10.3 s
 - `go vet ./...`：通过（含 asmdecl 对汇编函数签名的检查）
-- 交叉编译五平台：linux/amd64、linux/arm64、darwin/amd64、darwin/arm64、windows/amd64 全部通过
+- 交叉编译五平台：linux/amd64、linux/arm64、darwin/amd64、darwin/arm64、windows/amd64 全部通过；跨平台测试编译 linux/amd64、darwin/amd64、darwin/arm64、windows/amd64 通过
 - 三种引擎（混合 / 纯 OpenSSL / 纯 Go+AVX2）对同一 256 MiB 文件五种算法输出完全一致
-- 已知边界：`sha256BlockAVX2` 要求输入长度为 64 的倍数（由内部摘要状态机保证并注释）；空文件、<64 字节、恰好 1 块、奇数块尾部路径均有测试
+- 边界语义：`sha256BlockAVX2` 只处理 `len(data)` 向下取整后的完整 64 字节块，不足 64 字节直接返回（不读输入、不改 state）；摘要状态机自身只会传入 64/128/64 的倍数
 
 ## 6. 局限与未验证项
 
