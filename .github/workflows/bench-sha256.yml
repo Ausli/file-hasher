@@ -8,6 +8,7 @@ on:
     branches: [exp/sha256-avx2]
     paths:
       - 'bench_*'
+      - 'bench/**'
       - 'sha256_avx2_amd64.s'
       - 'sha256_avx2_amd64.go'
       - 'sha256_avx2_gen.go'
@@ -77,8 +78,9 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
+          gcc -O2 -o openssl_bench bench/openssl_bench.c -lcrypto
           CPU=$(($(nproc) - 1))
-          taskset -c "$CPU" go test -tags benchsha256 -run TestBenchSHA256 -v -count=1 . 2>&1 | tee bench.txt || true
+          BENCH_OPENSSL_BIN="$PWD/openssl_bench" taskset -c "$CPU" go test -tags benchsha256 -run TestBenchSHA256 -v -count=1 . 2>&1 | tee bench.txt || true
           cat sysinfo.txt bench.txt > bench-result.txt 2>/dev/null || true
 
       - name: Run benchmark (Windows)

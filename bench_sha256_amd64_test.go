@@ -6,9 +6,11 @@ package main
 //
 //	go test -tags benchsha256 -run TestBenchSHA256 -v -count=1 .
 //
-// 同一进程内交替测量 自研 AVX2 / Go 标准库 / OpenSSL（若可用），每轮按
-// 正序+逆序 对称采样（ABCCBA）抵消 CPU 频率漂移，输出各实现中位数与
-// 逐轮配对比值。CI 中由 .github/workflows/bench-sha256.yml 运行。
+// 同一进程内交替测量 自研 AVX2 / Go 标准库；若设置了 BENCH_OPENSSL_BIN
+// （CI 中由 gcc 编译的 bench/openssl_bench.c），则把 OpenSSL EVP 作为第三方
+// 子进程参与同一轮的 ABCCBA 对称采样，用逐轮配对比值抵消 CPU 频率漂移。
+//
+// CI 中由 .github/workflows/bench-sha256.yml 运行。
 
 import (
 	"crypto/sha256"
@@ -16,14 +18,50 @@ import (
 	"fmt"
 	"math/rand"
 	"os"
+	"os/exec"
 	"runtime"
 	"runtime/debug"
 	"sort"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
 
-// benchOpenSSLFactory 由平台文件提供（linux+cgo 时是 OpenSSL EVP，其他情况为 nil）。
+const benchSize = 32 << 20
+
+// throughputReporter 由自行计时的状态实现（如 OpenSSL 子进程）：
+// 其 Write 内部已完成计时，measure 直接读取它报告的结果，不再用 Go 侧墙钟重复计时。
+type throughputReporter interface {
+	ReportedMBps() float64
+}
+
+// subprocessState 通过外部程序测量 OpenSSL 吞吐（bench/openssl_bench.c）。
+type subprocessState struct {
+	bin  string
+	mbps float64
+}
+
+func (s *subprocessState) Write(p []byte) error {
+	out, err := exec.Command(s.bin, strconv.Itoa(benchSize>>20)).Output()
+	if err != nil {
+		return fmt.Errorf("openssl bench failed: %v: %s", err, out)
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "MBPS="); ok {
+			s.mbps, err = strconv.ParseFloat(v, 64)
+			if err != nil {
+				return fmt.Errorf("parse MBPS: %v", err)
+			}
+			return nil
+		}
+	}
+	return fmt.Errorf("no MBPS in openssl bench output: %s", out)
+}
+
+func (s *subprocessState) Sum() []byte           { return make([]byte, 32) }
+func (s *subprocessState) Close()                {}
+func (s *subprocessState) ReportedMBps() float64 { return s.mbps }
 
 func TestBenchSHA256(t *testing.T) {
 	cpuFeatOnce.Do(detectCPUFeatures)
@@ -43,24 +81,29 @@ func TestBenchSHA256(t *testing.T) {
 	}
 	names := []string{"native-avx2", "stdlib"}
 	factories := []func(string) (hashState, error){native, newStdState}
-	if benchOpenSSLFactory != nil {
+	if bin := os.Getenv("BENCH_OPENSSL_BIN"); bin != "" {
 		names = append(names, "openssl")
-		factories = append(factories, benchOpenSSLFactory)
+		factories = append(factories, func(string) (hashState, error) {
+			return &subprocessState{bin: bin}, nil
+		})
 	} else {
-		fmt.Println("BENCH openssl factory unavailable on this platform; skipped")
+		fmt.Println("BENCH BENCH_OPENSSL_BIN not set; openssl skipped")
 	}
 
-	const size = 32 << 20
-	data := make([]byte, size)
+	data := make([]byte, benchSize)
 	rand.New(rand.NewSource(1)).Read(data)
 
-	// 先校验各实现输出一致
+	// 先校验各实现输出一致（自行计时的子进程不参与内容校验）
 	want := sha256.Sum256(data)
 	wantHex := hex.EncodeToString(want[:])
 	for i, name := range names {
 		st, err := factories[i]("SHA256")
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
+		}
+		if _, isReporter := st.(throughputReporter); isReporter {
+			st.Close()
+			continue
 		}
 		if err := st.Write(data); err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -77,14 +120,20 @@ func TestBenchSHA256(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		defer st.Close()
+		if rs, ok := st.(throughputReporter); ok {
+			if err := st.Write(nil); err != nil {
+				t.Fatal(err)
+			}
+			return rs.ReportedMBps()
+		}
 		start := time.Now()
 		if err := st.Write(data); err != nil {
 			t.Fatal(err)
 		}
 		_ = st.Sum()
 		elapsed := time.Since(start).Seconds()
-		st.Close()
-		return float64(size) / elapsed / (1 << 20)
+		return float64(benchSize) / elapsed / (1 << 20)
 	}
 
 	// 预热
