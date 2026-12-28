@@ -6,13 +6,11 @@
 //     整份文件只分配固定几块内存。
 //  2. 每个算法一个 goroutine，各自跑在一个 CPU 核心上（MD5/SHA-1/SHA-2 单文件无法拆块并行，
 //     这是 Merkle–Damgård 结构决定的；能并行的只有“不同算法”）。
-//  3. 哈希实现：Windows 上优先动态加载 OpenSSL 的汇编实现（libcrypto-4-x64.dll /
-//     libcrypto-3-x64.dll 等，找到哪个用哪个）；SHA224/SHA256 在无 SHA-NI、有
-//     AVX2+BMI2 的 amd64 CPU 上用自研/翻译的 AVX2 汇编（sha256_openssl_avx2_amd64.s），
-//     SHA384/SHA512 在有 AVX2+BMI2 的 amd64 CPU 上用 AVX2 汇编
-//     （sha512_openssl_avx2_amd64.s），其余情况退回 Go 标准库或 OpenSSL；
-//     Linux / macOS 使用 Go 标准库 + 自研 AVX2 SHA-2（标准库内含 SHA-NI / ARMv8 SHA
-//     等汇编实现，运行时自动选择）。
+//  3. 哈希实现：Go 标准库 + 翻译自 OpenSSL 的 AVX2 SHA-2 汇编（sha256_openssl_avx2_amd64.s /
+//     sha512_openssl_avx2_amd64.s）。SHA224/SHA256 在无 SHA-NI、有 AVX2+BMI2 的 amd64 CPU 上
+//     用 AVX2 汇编（有 SHA-NI 时交给标准库的 SHA-NI 汇编）；SHA384/SHA512 在有 AVX2+BMI2 的
+//     amd64 CPU 上用 AVX2 汇编；其余情况（含非 amd64）走 Go 标准库。
+//     不依赖、也不动态加载外部 OpenSSL DLL，行为在 Windows / Linux / macOS 上一致。
 //  4. 默认计算 MD5、SHA256、SHA512，并自动读取剪贴板里的哈希文本进行比对、高亮一致项。
 //  5. 原生可执行文件启动只需几毫秒。
 package main
@@ -377,8 +375,8 @@ func newStdState(name string) (hashState, error) {
 	return nil, fmt.Errorf("不支持的算法: %s", name)
 }
 
-// newNativeState：SHA224/SHA256 在无 SHA-NI、有 AVX2+BMI2 的 amd64 CPU 上用自研
-// AVX2 汇编压缩函数；SHA384/SHA512 在有 AVX2+BMI2 的 amd64 CPU 上用自研 AVX2 汇编；
+// newNativeState：SHA224/SHA256 在无 SHA-NI、有 AVX2+BMI2 的 amd64 CPU 上用翻译版
+// AVX2 汇编压缩函数；SHA384/SHA512 在有 AVX2+BMI2 的 amd64 CPU 上用翻译版 AVX2 汇编；
 // 其余情况走 Go 标准库。
 func newNativeState(name string) (hashState, error) {
 	if h := newNativeHash(name); h != nil {

@@ -397,7 +397,7 @@ func TestSHA512AVX2ConcurrentStress(t *testing.T) {
 }
 
 func TestDetectSHA512AVX2(t *testing.T) {
-	t.Logf("cpuHasAVX2BMI2=%v detectSHA512AVX2=%v cpuHasSHA512Ext=%v", cpuHasAVX2BMI2(), detectSHA512AVX2(), cpuHasSHA512Ext())
+	t.Logf("cpuHasAVX2BMI2=%v detectSHA512AVX2=%v", cpuHasAVX2BMI2(), detectSHA512AVX2())
 	if detectSHA512AVX2() {
 		for _, h := range []hash.Hash{newSHA384Native(), newSHA512Native()} {
 			if h == nil {

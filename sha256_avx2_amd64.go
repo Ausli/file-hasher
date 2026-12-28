@@ -24,7 +24,6 @@ var (
 	cpuFeatOnce  sync.Once
 	hasAVX2BMI2  bool
 	hasSHA256Ext bool
-	hasSHA512Ext bool
 )
 
 func detectCPUFeatures() {
@@ -40,15 +39,10 @@ func detectCPUFeatures() {
 	if xcr0, _ := xgetbv(); xcr0&0x6 != 0x6 { // XMM + YMM 状态
 		return
 	}
-	a7, b7, _, _ := cpuid(7, 0)
+	_, b7, _, _ := cpuid(7, 0)
 	const avx2, bmi1, bmi2, sha = 1 << 5, 1 << 3, 1 << 8, 1 << 29
 	hasAVX2BMI2 = b7&avx2 != 0 && b7&bmi1 != 0 && b7&bmi2 != 0
 	hasSHA256Ext = b7&sha != 0
-	// CPUID leaf 7 subleaf 1 EAX bit 0 = Intel SHA512 扩展（vsha512rnds2/msg1/msg2）。
-	if a7 >= 1 {
-		a71, _, _, _ := cpuid(7, 1)
-		hasSHA512Ext = a71&1 != 0
-	}
 }
 
 // cpuHasAVX2BMI2 报告 CPU + 操作系统是否支持 AVX2 + BMI1 + BMI2（不关心 SHA-NI）。
@@ -57,14 +51,7 @@ func cpuHasAVX2BMI2() bool {
 	return hasAVX2BMI2
 }
 
-// cpuHasSHA512Ext 报告 CPU 是否支持 Intel SHA512 扩展（vsha512rnds2/msg1/msg2）。
-// Windows 自动模式在支持该扩展时会让 SHA384/SHA512 走 OpenSSL 的硬件汇编路径。
-func cpuHasSHA512Ext() bool {
-	cpuFeatOnce.Do(detectCPUFeatures)
-	return hasSHA512Ext
-}
-
-// detectSHA256AVX2 判断是否可以用自研的 AVX2 压缩函数（SHA224/SHA256 共用）：
+// detectSHA256AVX2 判断是否可以用翻译版 AVX2 压缩函数（SHA224/SHA256 共用）：
 // 需要 AVX2 + BMI1 + BMI2、操作系统保存了 YMM 状态，并且没有 SHA-NI
 // （有 SHA-NI 时 Go 标准库的 SHA-NI 汇编更快，交给它）。
 func detectSHA256AVX2() bool {
@@ -75,7 +62,7 @@ func detectSHA256AVX2() bool {
 // detectSHA224AVX2 与 SHA256 使用同一压缩函数与同一组 CPU 条件（SHA-NI 同样覆盖 SHA224）。
 func detectSHA224AVX2() bool { return detectSHA256AVX2() }
 
-// detectSHA512AVX2 判断是否可以用自研的 SHA512 AVX2 压缩函数（SHA384/SHA512 共用）：
+// detectSHA512AVX2 判断是否可以用翻译版 SHA512 AVX2 压缩函数（SHA384/SHA512 共用）：
 // 需要 AVX2 + BMI1 + BMI2（不依赖 SHA-NI；Go 标准库的 SHA512 也只用到 AVX2）。
 func detectSHA512AVX2() bool {
 	cpuFeatOnce.Do(detectCPUFeatures)
@@ -83,16 +70,16 @@ func detectSHA512AVX2() bool {
 }
 
 // sha224NativeAvailable / sha256NativeAvailable / sha384NativeAvailable / sha512NativeAvailable
-// 报告对应算法是否走自研 AVX2 汇编（供 HASH_DEBUG 输出）。
+// 报告对应算法是否走 AVX2 汇编（供 HASH_DEBUG 输出）。
 func sha224NativeAvailable() bool { return detectSHA224AVX2() }
 func sha256NativeAvailable() bool { return detectSHA256AVX2() }
 func sha384NativeAvailable() bool { return detectSHA512AVX2() }
 func sha512NativeAvailable() bool { return detectSHA512AVX2() }
 
-// nativeHashAvailable 报告是否有任意 SHA-2 算法可走自研 AVX2 汇编。
+// nativeHashAvailable 报告是否有任意 SHA-2 算法可走 AVX2 汇编。
 func nativeHashAvailable() bool { return detectSHA256AVX2() || detectSHA512AVX2() }
 
-// nativeAlgorithms 返回当前 CPU 上可走自研 AVX2 汇编的算法名（保持展示顺序）。
+// nativeAlgorithms 返回当前 CPU 上可走 AVX2 汇编的算法名（保持展示顺序）。
 func nativeAlgorithms() []string {
 	var out []string
 	if detectSHA224AVX2() {
@@ -104,7 +91,7 @@ func nativeAlgorithms() []string {
 	return out
 }
 
-// newSHA224Native 返回自研 AVX2 的 SHA224 hash.Hash；CPU 不支持时返回 nil。
+// newSHA224Native 返回翻译版 AVX2 的 SHA224 hash.Hash；CPU 不支持时返回 nil。
 func newSHA224Native() hash.Hash {
 	if !detectSHA224AVX2() {
 		return nil
@@ -115,7 +102,7 @@ func newSHA224Native() hash.Hash {
 	return d
 }
 
-// newSHA256Native 返回自研 AVX2 的 SHA256 hash.Hash；CPU 不支持时返回 nil。
+// newSHA256Native 返回翻译版 AVX2 的 SHA256 hash.Hash；CPU 不支持时返回 nil。
 func newSHA256Native() hash.Hash {
 	if !detectSHA256AVX2() {
 		return nil
@@ -125,7 +112,7 @@ func newSHA256Native() hash.Hash {
 	return d
 }
 
-// newNativeHash 返回对应算法的自研 AVX2 hash.Hash；不支持该算法或 CPU 不支持时返回 nil。
+// newNativeHash 返回对应算法的翻译版 AVX2 hash.Hash；不支持该算法或 CPU 不支持时返回 nil。
 func newNativeHash(name string) hash.Hash {
 	switch name {
 	case "SHA224":

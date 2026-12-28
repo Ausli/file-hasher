@@ -13,7 +13,7 @@ import (
 //go:noescape
 func sha512BlockAVX2(state *[8]uint64, data []byte)
 
-// newSHA384Native 返回自研 AVX2 的 SHA384 hash.Hash；CPU 不支持时返回 nil。
+// newSHA384Native 返回翻译版 AVX2 的 SHA384 hash.Hash；CPU 不支持时返回 nil。
 func newSHA384Native() hash.Hash {
 	if !detectSHA512AVX2() {
 		return nil
@@ -24,7 +24,7 @@ func newSHA384Native() hash.Hash {
 	return d
 }
 
-// newSHA512Native 返回自研 AVX2 的 SHA512 hash.Hash；CPU 不支持时返回 nil。
+// newSHA512Native 返回翻译版 AVX2 的 SHA512 hash.Hash；CPU 不支持时返回 nil。
 func newSHA512Native() hash.Hash {
 	if !detectSHA512AVX2() {
 		return nil

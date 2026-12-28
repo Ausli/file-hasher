@@ -106,13 +106,13 @@ func readClipboardText() (string, error) {
 	return "", errors.New("无文本内容")
 }
 
-// newStateFactory：Linux / macOS 使用 Go 标准库，其中 SHA224/SHA256 在无 SHA-NI 的
-// amd64 CPU 上走自研 AVX2 汇编，SHA384/SHA512 在有 AVX2+BMI2 的 amd64 CPU 上走自研
-// AVX2 汇编（其余情况仍用标准库自带的汇编/SHA-NI）。
+// newStateFactory：Linux / macOS 使用 Go 标准库 + 翻译自 OpenSSL 的 AVX2 SHA-2 汇编：
+// SHA224/SHA256 在无 SHA-NI 的 amd64 CPU 上走 AVX2 汇编，SHA384/SHA512 在有
+// AVX2+BMI2 的 amd64 CPU 上走 AVX2 汇编（其余情况仍用标准库自带的汇编/SHA-NI）。
 func newStateFactory() func(string) (hashState, error) {
 	if strings.TrimSpace(os.Getenv("HASH_DEBUG")) != "" {
 		if nativeHashAvailable() {
-			fmt.Fprintf(os.Stderr, "[engine] Go 标准库 + 自研 AVX2 %s 汇编\n", strings.Join(nativeAlgorithms(), "/"))
+			fmt.Fprintf(os.Stderr, "[engine] Go 标准库 + AVX2 %s 汇编\n", strings.Join(nativeAlgorithms(), "/"))
 		} else {
 			fmt.Fprintln(os.Stderr, "[engine] Go 标准库")
 		}
