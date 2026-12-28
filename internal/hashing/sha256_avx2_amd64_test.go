@@ -1,6 +1,6 @@
 //go:build amd64 && !purego
 
-package main
+package hashing
 
 import (
 	"bytes"
@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math/rand"
-	"os"
 	"runtime"
 	"sync"
 	"testing"
@@ -403,32 +402,6 @@ func TestDetectSHA256AVX2(t *testing.T) {
 	if detectSHA256AVX2() {
 		if h := newSHA256Native(); h == nil {
 			t.Fatal("detectSHA256AVX2 true but newSHA256Native returned nil")
-		}
-	}
-}
-
-// TestNewNativeStateMatchesStdlib 验证 newNativeState 与纯标准库在整条 computeHashes 链路上结果一致。
-func TestNewNativeStateMatchesStdlib(t *testing.T) {
-	data := make([]byte, 1<<20+12345)
-	rand.New(rand.NewSource(3)).Read(data)
-	p := t.TempDir() + "/native.bin"
-	if err := os.WriteFile(p, data, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	got, err := computeHashes(p, supportedAlgorithms, 256<<10, newNativeState)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want, err := computeHashes(p, supportedAlgorithms, 256<<10, newStdState)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != len(want) {
-		t.Fatalf("got %d results, want %d", len(got), len(want))
-	}
-	for i := range want {
-		if got[i].name != want[i].name || got[i].err != nil || got[i].hex != want[i].hex {
-			t.Errorf("%s: got %s (err %v), want %s", want[i].name, got[i].hex, got[i].err, want[i].hex)
 		}
 	}
 }

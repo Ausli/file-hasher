@@ -1,7 +1,8 @@
 package main
 
-// 对抗性安全测试：故障注入、反压死锁、goroutine/句柄/堆泄漏、并发压力、
-// 病态剪贴板文本与命令行参数，以及解析器与旧正则实现的对拍（Fuzz）。
+// 对抗性安全测试（计算管线与命令行）：故障注入、反压死锁、goroutine/句柄/堆泄漏、并发压力、
+// 病态命令行参数，以及命令行参数 fuzz。
+// 剪贴板解析的对抗性测试在 internal/clipboard，汇编层的在 internal/hashing。
 // 这些测试不依赖具体平台，随 go test ./... 一起跑。
 
 import (
@@ -12,13 +13,21 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/Ausli/file-hasher/internal/hashing"
 )
+
+// testStdState 把 hash.Hash 适配成 hashState（测试用）。
+type testStdState struct{ h hash.Hash }
+
+func (s *testStdState) Write(p []byte) error { _, err := s.h.Write(p); return err }
+func (s *testStdState) Sum() []byte          { return s.h.Sum(nil) }
+func (s *testStdState) Close()               {}
 
 // ---------------------------------------------------------------- 故障注入：Write 报错的工作线程
 
@@ -61,7 +70,7 @@ func TestComputeHashesFailingWorker(t *testing.T) {
 			case "FAIL1":
 				return &failingState{failAt: 1, h: sha256.New()}, nil
 			default:
-				return &stdState{sha256.New()}, nil
+				return &testStdState{sha256.New()}, nil
 			}
 		})
 		close(done)
@@ -87,7 +96,7 @@ func TestComputeHashesFailingWorker(t *testing.T) {
 		t.Error("FAIL1 should have error")
 	}
 	// 故障之后再跑一次正常任务，确认缓冲池/通道状态没有被污染
-	res, err := computeHashes(path, []string{"SHA256"}, 4<<10, newNativeState)
+	res, err := computeHashes(path, []string{"SHA256"}, 4<<10, hashing.NewState)
 	if err != nil || len(res) != 1 || res[0].err != nil || res[0].hex != want {
 		t.Fatalf("after failure run: %+v err=%v", res, err)
 	}
@@ -131,7 +140,7 @@ func TestComputeHashesSmallChunksSlowWorker(t *testing.T) {
 			if name == "SLOW" {
 				return &slowState{h: sha256.New(), delay: 20 * time.Microsecond}, nil
 			}
-			return &stdState{sha256.New()}, nil
+			return &testStdState{sha256.New()}, nil
 		})
 		close(done)
 	}()
@@ -162,7 +171,7 @@ func TestComputeHashesNoLeaks(t *testing.T) {
 	}
 
 	// 预热
-	if _, err := computeHashes(path, []string{"MD5", "SHA256", "SHA512"}, 64<<10, newNativeState); err != nil {
+	if _, err := computeHashes(path, []string{"MD5", "SHA256", "SHA512"}, 64<<10, hashing.NewState); err != nil {
 		t.Fatal(err)
 	}
 	runtime.GC()
@@ -173,7 +182,7 @@ func TestComputeHashesNoLeaks(t *testing.T) {
 
 	badFactory := func(string) (hashState, error) { return nil, fmt.Errorf("injected create error") }
 	for i := 0; i < 100; i++ {
-		if _, err := computeHashes(path, []string{"MD5", "SHA256", "SHA512"}, 64<<10, newNativeState); err != nil {
+		if _, err := computeHashes(path, []string{"MD5", "SHA256", "SHA512"}, 64<<10, hashing.NewState); err != nil {
 			t.Fatal(err)
 		}
 		// 错误路径：状态创建失败
@@ -181,11 +190,11 @@ func TestComputeHashesNoLeaks(t *testing.T) {
 			t.Fatal("expected create error")
 		}
 		// 错误路径：文件不存在
-		if _, err := computeHashes(filepath.Join(dir, "nope.bin"), []string{"SHA256"}, 64<<10, newNativeState); err == nil {
+		if _, err := computeHashes(filepath.Join(dir, "nope.bin"), []string{"SHA256"}, 64<<10, hashing.NewState); err == nil {
 			t.Fatal("expected open error")
 		}
 		// 错误路径：路径是目录
-		_, _ = computeHashes(dir, []string{"SHA256"}, 64<<10, newNativeState)
+		_, _ = computeHashes(dir, []string{"SHA256"}, 64<<10, hashing.NewState)
 	}
 	time.Sleep(100 * time.Millisecond)
 	runtime.GC()
@@ -216,7 +225,7 @@ func TestComputeHashesConcurrent(t *testing.T) {
 		t.Fatal(err)
 	}
 	algs := []string{"MD5", "SHA256", "SHA512"}
-	want, err := computeHashes(path, algs, 64<<10, newStdState)
+	want, err := computeHashes(path, algs, 64<<10, hashing.NewStdState)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,9 +243,9 @@ func TestComputeHashesConcurrent(t *testing.T) {
 			defer wg.Done()
 			for i := 0; i < 15; i++ {
 				chunk := chunks[(g+i)%len(chunks)]
-				factory := newNativeState
+				factory := hashing.NewState
 				if (g+i)%2 == 0 {
-					factory = newStdState
+					factory = hashing.NewStdState
 				}
 				res, err := computeHashes(path, algs, chunk, factory)
 				if err != nil {
@@ -270,7 +279,7 @@ func TestComputeHashesInvalidChunkSize(t *testing.T) {
 	for _, cs := range []int{0, -1, -4096} {
 		done := make(chan error, 1)
 		go func(cs int) {
-			_, err := computeHashes(path, []string{"SHA256"}, cs, newStdState)
+			_, err := computeHashes(path, []string{"SHA256"}, cs, hashing.NewStdState)
 			done <- err
 		}(cs)
 		select {
@@ -284,28 +293,7 @@ func TestComputeHashesInvalidChunkSize(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------- 病态输入：剪贴板解析 / 命令行解析
-
-func TestClipboardPathological(t *testing.T) {
-	inputs := []string{
-		strings.Repeat("a", 1<<20),
-		strings.Repeat("0", 1<<20),
-		strings.Repeat("sha256:", 1<<17),
-		strings.Repeat("sha256 (", 1<<17) + strings.Repeat("a", 1<<17),
-		strings.Repeat(" ", 1<<20),
-		strings.Repeat("sha256: ", 1<<17),
-		strings.Repeat("f", 1<<20) + " " + strings.Repeat("a", 1<<20),
-	}
-	for i, in := range inputs {
-		start := time.Now()
-		got := parseClipboardHashes(in)
-		elapsed := time.Since(start)
-		if elapsed > 300*time.Millisecond {
-			t.Errorf("input %d (len=%d) too slow: %v", i, len(in), elapsed)
-		}
-		_ = got
-	}
-}
+// ---------------------------------------------------------------- 病态输入：命令行解析
 
 func TestParseArgsWeird(t *testing.T) {
 	cases := [][]string{
@@ -327,153 +315,37 @@ func TestParseArgsWeird(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------- 剪贴板解析：与旧正则实现对拍
-
-var (
-	refReClipAlgoSep = regexp.MustCompile(`(?i)([a-z][a-z0-9_-]{1,15})[ \t]*[:=][ \t]*([0-9a-f]{32,128})`)
-	refReClipBsd     = regexp.MustCompile(`(?i)([a-z][a-z0-9_-]{1,15})[ \t]*\([^)\r\n]{0,512}\)[ \t]*=[ \t]*([0-9a-f]{32,128})`)
-	refReClipHexLine = regexp.MustCompile(`(?i)^[ \t]*(?:#+[ \t]*)?([0-9a-f]{32,128})(?:[ \t]|$)`)
-)
-
-// parseClipboardHashesRef 是手写扫描之前的正则实现，作为语义基准用于对拍。
-func parseClipboardHashesRef(text string) []clipCandidate {
-	var out []clipCandidate
-	seen := make(map[string]bool)
-	add := func(algo, rawAlgo, hex string) {
-		hex = strings.ToUpper(hex)
-		key := algo + "|" + hex
-		if seen[key] {
-			return
-		}
-		seen[key] = true
-		out = append(out, clipCandidate{algo: algo, rawAlgo: rawAlgo, hex: hex})
-	}
-	for _, m := range refReClipAlgoSep.FindAllStringSubmatch(text, 32) {
-		raw, hex := m[1], m[2]
-		if algo, ok := normalizeAlgoName(raw); ok {
-			add(algo, raw, hex)
-		} else if looksLikeUnsupportedHash(raw) {
-			add("", raw, hex)
-		}
-	}
-	for _, m := range refReClipBsd.FindAllStringSubmatch(text, 32) {
-		raw, hex := m[1], m[2]
-		if algo, ok := normalizeAlgoName(raw); ok {
-			add(algo, raw, hex)
-		} else if looksLikeUnsupportedHash(raw) {
-			add("", raw, hex)
-		}
-	}
-	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
-	for _, line := range lines {
-		line = strings.TrimRight(line, "\r")
-		if m := refReClipHexLine.FindStringSubmatch(line); m != nil {
-			hex := m[1]
-			if algo := algoFromHexLen(len(hex)); algo != "" {
-				add(algo, "", hex)
-			}
-		}
-	}
-	return out
-}
-
-func genRandomClipboardText(rng *rand.Rand) string {
-	algoNames := []string{"sha256", "SHA256", "SHA-512", "sha-256", "md5", "MD5", "sha1", "SHA", "sha3-256", "blake3", "sha_256", "x", "ab", "abc-def_ghi", "a234567890123456", "a2345678901234567", "1abc", "-abc", "k", "sm3"}
-	seps := []string{":", " = ", "=", ":", "  :  ", "：", " :", ": ", "\t=\t"}
-	files := []string{"", "file.bin", "a b c.zip", "x(y)z", "(nested)", strings.Repeat("n", 600)}
-	hexChars := "0123456789abcdefABCDEF"
-	randHex := func(n int) string {
-		var b strings.Builder
-		for i := 0; i < n; i++ {
-			b.WriteByte(hexChars[rng.Intn(len(hexChars))])
-		}
-		return b.String()
-	}
-	randNoise := func(n int) string {
-		chars := "abcXYZ01239 \t\r\n()#:=-_.，。"
-		var b strings.Builder
-		for i := 0; i < n; i++ {
-			b.WriteByte(chars[rng.Intn(len(chars))])
-		}
-		return b.String()
-	}
-	var b strings.Builder
-	parts := 1 + rng.Intn(6)
-	for p := 0; p < parts; p++ {
-		switch rng.Intn(6) {
-		case 0:
-			b.WriteString(algoNames[rng.Intn(len(algoNames))])
-			b.WriteString(seps[rng.Intn(len(seps))])
-			b.WriteString(randHex(28 + rng.Intn(40)))
-		case 1:
-			b.WriteString(algoNames[rng.Intn(len(algoNames))])
-			b.WriteString(" (")
-			b.WriteString(files[rng.Intn(len(files))])
-			b.WriteString(") = ")
-			b.WriteString(randHex(32 + rng.Intn(20)))
-		case 2:
-			b.WriteString(randNoise(rng.Intn(20)))
-		case 3:
-			b.WriteString("\n")
-		case 4:
-			b.WriteString("  # ")
-			b.WriteString(randHex(30 + rng.Intn(20)))
-			b.WriteString("  file")
-		case 5:
-			b.WriteString(algoNames[rng.Intn(len(algoNames))])
-			b.WriteString(" (f) = ")
-			b.WriteString(randHex(0))
-		}
-		b.WriteString(randNoise(rng.Intn(3)))
-	}
-	return b.String()
-}
-
-func diffClipCandidates(a, b []clipCandidate) string {
-	if len(a) != len(b) {
-		return fmt.Sprintf("len %d != %d\nref=%+v\ngot=%+v", len(a), len(b), a, b)
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return fmt.Sprintf("idx %d: %+v != %+v\nref=%+v\ngot=%+v", i, a[i], b[i], a, b)
-		}
-	}
-	return ""
-}
-
-func TestParseClipboardMatchesReference(t *testing.T) {
-	rng := rand.New(rand.NewSource(42))
-	for i := 0; i < 4000; i++ {
-		in := genRandomClipboardText(rng)
-		if msg := diffClipCandidates(parseClipboardHashesRef(in), parseClipboardHashes(in)); msg != "" {
-			t.Fatalf("iter %d input %q: %s", i, in, msg)
-		}
-	}
-}
-
-// ---------------------------------------------------------------- Fuzz 目标
-
-func FuzzParseClipboard(f *testing.F) {
-	f.Add("sha256:" + strings.Repeat("ab", 32))
-	f.Add("SHA256 (file.bin) = " + strings.Repeat("cd", 32))
-	f.Add("")
-	f.Fuzz(func(t *testing.T, s string) {
-		got := parseClipboardHashes(s)
-		for _, c := range got {
-			if len(c.hex) < 32 || len(c.hex) > 128 {
-				t.Fatalf("bad hex len %d", len(c.hex))
-			}
-		}
-		if msg := diffClipCandidates(parseClipboardHashesRef(s), got); msg != "" {
-			t.Fatalf("input %q: %s", s, msg)
-		}
-	})
-}
-
 func FuzzParseArgs(f *testing.F) {
 	f.Add("file.bin\x00-a\x00SHA256")
 	f.Add("-b\x001\x00x")
 	f.Fuzz(func(t *testing.T, s string) {
 		_, _ = parseArgs(strings.Split(s, "\x00"))
 	})
+}
+
+// TestComputeHashesNativeMatchesStdlib 验证 hashing.NewState（AVX2 汇编 + 标准库）与纯标准库
+// 在整条 computeHashes 链路上结果一致。
+func TestComputeHashesNativeMatchesStdlib(t *testing.T) {
+	data := make([]byte, 1<<20+12345)
+	rand.New(rand.NewSource(3)).Read(data)
+	p := filepath.Join(t.TempDir(), "native.bin")
+	if err := os.WriteFile(p, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := computeHashes(p, hashing.Algorithms(), 256<<10, hashing.NewState)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := computeHashes(p, hashing.Algorithms(), 256<<10, hashing.NewStdState)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d results, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i].name != want[i].name || got[i].err != nil || got[i].hex != want[i].hex {
+			t.Errorf("%s: got %s (err %v), want %s", want[i].name, got[i].hex, got[i].err, want[i].hex)
+		}
+	}
 }

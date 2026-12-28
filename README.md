@@ -16,7 +16,7 @@
 
 ## 目录
 
-[特性](#特性) · [安装](#安装) · [用法](#用法) · [剪贴板比对](#剪贴板比对) · [Windows 右键菜单](#windows-右键菜单) · [性能](#性能) · [工作原理](#工作原理) · [环境变量](#环境变量) · [开发与测试](#开发与测试) · [许可证](#许可证)
+[特性](#特性) · [安装](#安装) · [用法](#用法) · [剪贴板比对](#剪贴板比对) · [Windows 右键菜单](#windows-右键菜单) · [性能](#性能) · [项目结构](#项目结构) · [工作原理](#工作原理) · [环境变量](#环境变量) · [开发与测试](#开发与测试) · [许可证](#许可证)
 
 ## 特性
 
@@ -27,8 +27,8 @@
   - 剪贴板里出现了某个算法（如 `sha1:…`）而本次没算它时，会自动补算
   - 剪贴板是图片 / 文件、没有识别到哈希时只提示一句，不影响正常输出
 - 🚀 **自动选择最快的哈希实现**（所有平台同一套，不依赖外部 OpenSSL DLL）
-  - **SHA224 / SHA256**：无 SHA-NI、有 AVX2+BMI2 的 amd64 CPU 用 AVX2 汇编（`sha256_openssl_avx2_amd64.s`，逐指令翻译自 OpenSSL `sha256_block_data_order_avx2`，Apache-2.0，见 `NOTICE`），无 SHA-NI 时比标准库快约 10–15%；有 SHA-NI 时交给 Go 标准库（标准库自带 SHA-NI 汇编，1.5–2 GB/s）
-  - **SHA384 / SHA512**：有 AVX2+BMI2 的 amd64 CPU 用 AVX2 汇编（`sha512_openssl_avx2_amd64.s`，翻译自 OpenSSL `sha512_block_data_order_avx2`），比标准库 AVX2 快约 15–20%
+  - **SHA224 / SHA256**：无 SHA-NI、有 AVX2+BMI2 的 amd64 CPU 用 AVX2 汇编（`internal/hashing/sha256_openssl_avx2_amd64.s`，逐指令翻译自 OpenSSL `sha256_block_data_order_avx2`，Apache-2.0，见 `NOTICE`），无 SHA-NI 时比标准库快约 10–15%；有 SHA-NI 时交给 Go 标准库（标准库自带 SHA-NI 汇编，1.5–2 GB/s）
+  - **SHA384 / SHA512**：有 AVX2+BMI2 的 amd64 CPU 用 AVX2 汇编（`internal/hashing/sha512_openssl_avx2_amd64.s`，翻译自 OpenSSL `sha512_block_data_order_avx2`），比标准库 AVX2 快约 15–20%
   - **MD5 / SHA1 及其余情况**（含非 amd64 / `purego` 构建）：Go 标准库（SHA1 含 AVX2 汇编）
   - 不再动态加载 `libcrypto-*.dll`：没有外部依赖，也没有 DLL 搜索路径劫持面，Windows / Linux / macOS 行为一致
 - 🖱️ **Windows 右键菜单**：一个入口，`常规` / `全部` 两种模式二选一，可随时覆盖配置
@@ -187,11 +187,30 @@ reg add "HKCU\Software\Classes\*\shell\FileHasher\command" /ve /d "\"C:\Tools\fi
 说明：
 
 - MD5 / SHA-1 / SHA-2 的单条消息是 Merkle–Damgård 串行链，**单个文件的同一个算法无法拆到多核**；能并行的只有不同算法，所以总耗时 ≈ 最慢那个算法（通常是无 SHA-NI 时的 SHA-256 或 SHA-512）的单核速度
-- SHA-256 压缩函数（`sha256_openssl_avx2_amd64.s`）逐指令翻译自 OpenSSL 的 `sha256_block_data_order_avx2`（`crypto/sha/asm/sha512-x86_64.pl` 生成，Apache-2.0，归属见 `NOTICE`）：BMI2 `RORX` 循环移位、BMI1 `ANDN` 算 Ch、`LEA` 三操作数加法、Σ0(a) 跨轮流水；消息调度一次处理两个连续块（YMM 高低 128 位各一块），与第一块轮函数交错发射；热循环 16 轮为一轮，适配 uop cache
-- SHA-512 压缩函数（`sha512_openssl_avx2_amd64.s`）逐指令翻译自 OpenSSL 的 `sha512_block_data_order_avx2`（同一个生成脚本）：80 轮 64 位轮函数 + AVX2 消息调度（YMM 同时算相邻两个 128 字节块），同样用 BMI2 `RORXQ` / BMI1 `ANDNQ` / `LEA`；固定 Go 栈帧配合动态 64 字节对齐的虚拟窗口指针，循环结构保持 OpenSSL 原样；SHA384 复用同一压缩函数（不同 IV、截断输出）。SHA384/SHA512 实测性能基本一致，均比标准库 AVX2 快约 18–19%，与 OpenSSL AVX2 相差约 1.5%（主要是代码对齐/Go 调用开销；实验过 `PCALIGN`，在 Intel 本机反而略慢且历史数据显示 AMD 上方向相反，故不采用）。CI 配对实测 SHA256 与 OpenSSL 持平（Intel Xeon 上 ±0.5%）
+- SHA-256 压缩函数（`internal/hashing/sha256_openssl_avx2_amd64.s`）逐指令翻译自 OpenSSL 的 `sha256_block_data_order_avx2`（`crypto/sha/asm/sha512-x86_64.pl` 生成，Apache-2.0，归属见 `NOTICE`）：BMI2 `RORX` 循环移位、BMI1 `ANDN` 算 Ch、`LEA` 三操作数加法、Σ0(a) 跨轮流水；消息调度一次处理两个连续块（YMM 高低 128 位各一块），与第一块轮函数交错发射；热循环 16 轮为一轮，适配 uop cache
+- SHA-512 压缩函数（`internal/hashing/sha512_openssl_avx2_amd64.s`）逐指令翻译自 OpenSSL 的 `sha512_block_data_order_avx2`（同一个生成脚本）：80 轮 64 位轮函数 + AVX2 消息调度（YMM 同时算相邻两个 128 字节块），同样用 BMI2 `RORXQ` / BMI1 `ANDNQ` / `LEA`；固定 Go 栈帧配合动态 64 字节对齐的虚拟窗口指针，循环结构保持 OpenSSL 原样；SHA384 复用同一压缩函数（不同 IV、截断输出）。SHA384/SHA512 实测性能基本一致，均比标准库 AVX2 快约 18–19%，与 OpenSSL AVX2 相差约 1.5%（主要是代码对齐/Go 调用开销；实验过 `PCALIGN`，在 Intel 本机反而略慢且历史数据显示 AMD 上方向相反，故不采用）。CI 配对实测 SHA256 与 OpenSSL 持平（Intel Xeon 上 ±0.5%）
 - 在带 SHA-NI 的 CPU（Intel Ice Lake 及以后大核 / AMD Zen 及以后 / Apple Silicon）上，SHA224/SHA256 自动改用标准库的硬件指令（SHA-NI），可达 1.5–2 GB/s；SHA384/SHA512 继续走 AVX2 汇编（Go 标准库的 SHA512 也只有 AVX2 路径）。不再使用外部 OpenSSL DLL，因此支持 Intel SHA512 扩展（`vsha512rnds2/msg1/msg2`）的 CPU 上 SHA384/SHA512 也统一走 AVX2 汇编（约 650 MB/s，不再有 OpenSSL 的硬件加速路径）
 - 256 MB 文件默认三算法端到端约 0.69–0.80 s（受 CPU 频率/温度影响较大），纯 Go+AVX2 路径与之前的 OpenSSL / 混合引擎实测差距在 ±3% 以内
 - 想再快只能换可并行的算法（如 BLAKE3，但摘要与标准 SHA-2 不兼容），或批量多文件时按文件并行
+
+## 项目结构
+
+```text
+file-hasher/
+├── main.go / app.go      入口与流程编排（参数 → 菜单/帮助/计算 → 输出）
+├── cli.go                参数解析、算法列表归一化、帮助文本
+├── compute.go            单读线程 + 每算法工作线程 + 读缓冲池
+├── output.go             终端输出格式化（样式走 platform.Style）
+├── internal/
+│   ├── hashing/          算法注册表、Go 标准库适配、翻译版 AVX2 SHA-2 汇编、CPU 特性检测、摘要状态机
+│   ├── clipboard/        剪贴板文本解析与比对
+│   └── platform/         终端/控制台、等待按键、剪贴板读取、Windows 右键菜单
+├── sha256_avx2_gen.go    基准变体汇编生成器（go:build ignore）
+└── bench/openssl_bench.c 配对基准用的 OpenSSL 参考实现（仅 CI 基准工作流编译）
+```
+
+依赖方向：main → internal/hashing / internal/clipboard / internal/platform；
+clipboard → hashing 只用到算法名归一化与长度映射，platform → hashing 只用到算法列表。
 
 ## 工作原理
 
@@ -212,7 +231,7 @@ go vet ./...
 go test ./... -v
 
 # 只跑汇编层对抗性安全测试（静态审计 / 保护页 / 抢占+GC 压力 / 零分配 / 随机差分）
-go test -run 'TestASM' -v .
+go test -run 'TestASM' -v ./internal/hashing
 
 # 竞态检测
 go test -race ./...
@@ -223,8 +242,8 @@ go test -tags purego ./...
 # 重新生成基准变体汇编（仅 benchsha256 标签编译，用于 CI 同机配对对比）
 go run sha256_avx2_gen.go
 
-# 本地跑配对基准（自研变体 / OpenSSL 翻译版 / 标准库；设置 BENCH_OPENSSL_BIN 可加 OpenSSL 子进程）
-go test -tags benchsha256 -run TestBenchSHA256 -v .
+# 本地跑配对基准（生成器变体 / OpenSSL 翻译版 / 标准库；设置 BENCH_OPENSSL_BIN 可加 OpenSSL 子进程）
+go test -tags benchsha256 -run TestBenchSHA256 -v ./internal/hashing
 ```
 
 <details>
@@ -236,7 +255,7 @@ go test -tags benchsha256 -run TestBenchSHA256 -v .
   - `test-race`：`go test -race ./...`
   - `test-purego`：`go vet/test -tags purego ./...` + 纯 Go 回退二进制冒烟
   - `test-goamd64`：`GOAMD64=v1/v2/v3` 三种微架构基线各跑一遍 `go vet` + `go test`
-  - `test-qemu-cpus`：用 `qemu-x86_64` 分别模拟 `qemu64`（无 AVX2）、`Haswell`（AVX2+BMI2 无 SHA-NI）、`Icelake-Server`（带 SHA-NI）、`max`，跑哈希相关测试与二进制冒烟，覆盖检测分支（无 AVX2 回退标准库 / AVX2 汇编 / 有 SHA-NI 交给标准库）
+  - `test-qemu-cpus`：用 `qemu-x86_64` 分别模拟 `qemu64`（无 AVX2）、`Haswell`（AVX2+BMI2 无 SHA-NI）、`Icelake-Server`（带 SHA-NI）、`max`，跑 internal/hashing 的哈希测试与根包/剪贴板测试，再做二进制冒烟，覆盖检测分支（无 AVX2 回退标准库 / AVX2 汇编 / 有 SHA-NI 交给标准库）
   - `fuzz-smoke`：`FuzzSHA256AVX2`、`FuzzSHA224AVX2`、`FuzzSHA512AVX2`、`FuzzParseClipboard`、`FuzzParseArgs` 各 fuzz 25 秒
   - `build`：交叉编译 4 个非 Windows 产物（linux/darwin × amd64/arm64；加上 Windows 共 5 个发布产物）
 - **只改文档不跑 CI**：仅当 `*.go`、`*.s`、`go.mod`、`go.sum` 或工作流文件变化时才触发；README、LICENSE 等改动不会触发（`v*` 标签推送不受此限制，始终走发布流程）
@@ -251,7 +270,7 @@ go test -tags benchsha256 -run TestBenchSHA256 -v .
 
 [MIT](LICENSE) © richsnow
 
-第三方代码：`sha256_openssl_avx2_amd64.s`、`sha512_openssl_avx2_amd64.s` 翻译自 OpenSSL（Apache-2.0），归属与修改说明见 [NOTICE](NOTICE)，许可证全文见 [APACHE-LICENSE-2.0.txt](APACHE-LICENSE-2.0.txt)。
+第三方代码：`internal/hashing/sha256_openssl_avx2_amd64.s`、`internal/hashing/sha512_openssl_avx2_amd64.s` 翻译自 OpenSSL（Apache-2.0），归属与修改说明见 [NOTICE](NOTICE)，许可证全文见 [APACHE-LICENSE-2.0.txt](APACHE-LICENSE-2.0.txt)。
 
 ---
 

@@ -1,6 +1,6 @@
 //go:build amd64 && !purego && (windows || linux || darwin)
 
-package main
+package hashing
 
 import (
 	"bytes"

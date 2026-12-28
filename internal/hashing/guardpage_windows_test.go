@@ -1,6 +1,6 @@
 //go:build amd64 && !purego && windows
 
-package main
+package hashing
 
 import (
 	"runtime"

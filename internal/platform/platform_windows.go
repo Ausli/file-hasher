@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package platform
 
 import (
 	"bufio"
@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"github.com/Ausli/file-hasher/internal/hashing"
 )
 
 // ---------------------------------------------------------------- Win32 控制台
@@ -39,22 +41,41 @@ const (
 	cfUnicodeText   = 13
 )
 
-func enableUTF8Console() {
+// styleAttr 把语义化样式映射成 Win32 控制台文字属性。
+func styleAttr(s Style) uintptr {
+	switch s {
+	case StyleCyan:
+		return 11
+	case StyleGreen:
+		return 10
+	case StyleRed:
+		return 12
+	case StyleYellow:
+		return 14
+	case StyleMatch:
+		return 0xA0 // 黑字 + 亮绿底
+	default:
+		return 7
+	}
+}
+
+// EnableUTF8Console 把控制台输出代码页设为 UTF-8。
+func EnableUTF8Console() {
 	procSetConsoleOutputCP.Call(65001)
 }
 
-// setColor 只在真实控制台下生效；输出被重定向到管道/文件时静默失败，不会留下转义字符。
-func setColor(attr uintptr) {
+// SetColor 只在真实控制台下生效；输出被重定向到管道/文件时静默失败，不会留下转义字符。
+func SetColor(s Style) {
 	h, _, _ := procGetStdHandle.Call(stdOutputHandle)
 	if h == 0 {
 		return
 	}
-	procSetConsoleTextAttribute.Call(h, attr)
+	procSetConsoleTextAttribute.Call(h, styleAttr(s))
 }
 
-// stdoutIsConsole 判断标准输出是否连着一个可见的控制台窗口。
+// StdoutIsConsole 判断标准输出是否连着一个可见的控制台窗口。
 // 右键启动、双击、终端里直接运行时为 true；输出被管道/文件重定向时为 false（脚本调用不该卡住）。
-func stdoutIsConsole() bool {
+func StdoutIsConsole() bool {
 	h, _, _ := procGetStdHandle.Call(stdOutputHandle)
 	if h == 0 || h == ^uintptr(0) {
 		return false
@@ -64,9 +85,9 @@ func stdoutIsConsole() bool {
 	return r != 0
 }
 
-// waitForKey 等待任意键。直接打开控制台输入设备 CONIN$，
+// WaitForKey 等待任意键。直接打开控制台输入设备 CONIN$，
 // 这样即使启动方把 stdin 重定向到了 NUL/管道，只要窗口还在，也照样能等到按键。
-func waitForKey() {
+func WaitForKey() {
 	in, err := os.OpenFile("CONIN$", os.O_RDWR, 0)
 	if err != nil {
 		// 极少数没有控制台的情况：退回读 stdin
@@ -105,8 +126,8 @@ func uintptrToPointer(p uintptr) unsafe.Pointer {
 	return *(*unsafe.Pointer)(unsafe.Pointer(&p))
 }
 
-// readClipboardText 读取剪贴板里的纯文本（CF_UNICODETEXT）；没有文本时返回错误。
-func readClipboardText() (string, error) {
+// ReadClipboardText 读取剪贴板里的纯文本（CF_UNICODETEXT）；没有文本时返回错误。
+func ReadClipboardText() (string, error) {
 	// OpenClipboard/CloseClipboard 要求在同一线程内成对调用
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -148,28 +169,6 @@ func readClipboardText() (string, error) {
 		n++
 	}
 	return syscall.UTF16ToString(unsafe.Slice((*uint16)(uintptrToPointer(base)), n)), nil
-}
-
-// ---------------------------------------------------------------- 哈希引擎
-
-// newStateFactory：Windows 与 Linux / macOS 使用同一套实现——Go 标准库 + 翻译自
-// OpenSSL 的 AVX2 SHA-2 汇编（sha256_openssl_avx2_amd64.s / sha512_openssl_avx2_amd64.s）：
-//   - SHA224/SHA256：无 SHA-NI、有 AVX2+BMI2 的 amd64 CPU 用 AVX2 汇编；
-//     有 SHA-NI 时交给 Go 标准库（标准库自带 SHA-NI 汇编，更快）；
-//   - SHA384/SHA512：有 AVX2+BMI2 的 amd64 CPU 用 AVX2 汇编，否则用 Go 标准库；
-//   - MD5 / SHA1：Go 标准库（SHA1 含 AVX2 汇编）。
-//
-// 不再动态加载 libcrypto DLL：去掉外部依赖与 DLL 搜索路径劫持面，行为跨平台一致。
-// HASH_DEBUG=1 会在 stderr 打印实际使用的引擎。
-func newStateFactory() func(string) (hashState, error) {
-	if strings.TrimSpace(os.Getenv("HASH_DEBUG")) != "" {
-		if nativeHashAvailable() {
-			fmt.Fprintf(os.Stderr, "[engine] Go 标准库 + AVX2 %s 汇编\n", strings.Join(nativeAlgorithms(), "/"))
-		} else {
-			fmt.Fprintln(os.Stderr, "[engine] Go 标准库")
-		}
-	}
-	return newNativeState
 }
 
 // ---------------------------------------------------------------- 右键菜单安装（当前用户，无需管理员）
@@ -230,12 +229,12 @@ func regDeleteSubkey(path string) error {
 	return nil
 }
 
-// installMenu 写入/覆盖当前用户的右键菜单项。菜单只有一个入口，模式二选一：
+// InstallMenu 写入/覆盖当前用户的右键菜单项。菜单只有一个入口，模式二选一：
 //   - regular（默认）：常规，MD5 + SHA256 + SHA512
-//   - all：全部算法，MD5 + SHA1 + SHA224 + SHA256 + SHA384 + SHA512
+//   - all：全部算法（hashing.Algorithms() 的全部算法）
 //
 // 重复执行会用新配置覆盖旧配置。
-func installMenu(mode string) (string, error) {
+func InstallMenu(mode string) (string, error) {
 	var label, extra string
 	switch strings.ToLower(strings.TrimSpace(mode)) {
 	case "", "regular", "default", "normal", "常规":
@@ -243,7 +242,7 @@ func installMenu(mode string) (string, error) {
 		extra = ""
 	case "all", "full", "全部":
 		label = "查看文件哈希（全部）"
-		extra = " -a MD5,SHA1,SHA224,SHA256,SHA384,SHA512"
+		extra = " -a " + strings.Join(hashing.Algorithms(), ",")
 	default:
 		return "", fmt.Errorf("未知模式: %s（可选: regular / all）", mode)
 	}
@@ -273,8 +272,8 @@ func installMenu(mode string) (string, error) {
 	return fmt.Sprintf("右键菜单已设为「%s」：%s", label, cmd), nil
 }
 
-// uninstallMenu 删除当前用户安装的右键菜单项。
-func uninstallMenu() (string, error) {
+// UninstallMenu 删除当前用户安装的右键菜单项。
+func UninstallMenu() (string, error) {
 	_ = regDeleteSubkey(menuLegacyAllPath + `\command`)
 	_ = regDeleteSubkey(menuLegacyAllPath)
 	if err := regDeleteSubkey(menuVerbPath + `\command`); err != nil {

@@ -1,6 +1,6 @@
 //go:build !windows
 
-package main
+package platform
 
 import (
 	"errors"
@@ -13,18 +13,18 @@ import (
 
 // ---------------------------------------------------------------- 终端（ANSI 颜色）
 
-// ansiFor 把 main.go 里的 Windows 控制台属性编号映射成 ANSI 转义序列。
-func ansiFor(attr uintptr) string {
-	switch attr {
-	case attrCyan:
+// ansiFor 把语义化样式映射成 ANSI 转义序列。
+func ansiFor(s Style) string {
+	switch s {
+	case StyleCyan:
 		return "\x1b[36m"
-	case attrGreen:
+	case StyleGreen:
 		return "\x1b[32m"
-	case attrRed:
+	case StyleRed:
 		return "\x1b[31m"
-	case attrYellow:
+	case StyleYellow:
 		return "\x1b[33m"
-	case attrMatch:
+	case StyleMatch:
 		return "\x1b[30;42m" // 黑字 + 绿底：命中剪贴板的那一行
 	default:
 		return "\x1b[0m"
@@ -39,20 +39,22 @@ func isTerminal(f *os.File) bool {
 	return fi.Mode()&os.ModeCharDevice != 0
 }
 
-func enableUTF8Console() {}
+// EnableUTF8Console 在 Unix 上是空操作（终端默认 UTF-8）。
+func EnableUTF8Console() {}
 
-// setColor 只在终端下输出 ANSI 转义；输出被重定向到管道/文件时不输出任何控制字符。
-func setColor(attr uintptr) {
+// SetColor 只在终端下输出 ANSI 转义；输出被重定向到管道/文件时不输出任何控制字符。
+func SetColor(s Style) {
 	if !isTerminal(os.Stdout) {
 		return
 	}
-	fmt.Fprint(os.Stdout, ansiFor(attr))
+	fmt.Fprint(os.Stdout, ansiFor(s))
 }
 
-func stdoutIsConsole() bool { return isTerminal(os.Stdout) }
+// StdoutIsConsole 报告标准输出是否连着终端。
+func StdoutIsConsole() bool { return isTerminal(os.Stdout) }
 
-// waitForKey 在终端里等待用户按键（按回车结束）。打开 /dev/tty，stdin 被重定向时也能等。
-func waitForKey() {
+// WaitForKey 在终端里等待用户按键（按回车结束）。打开 /dev/tty，stdin 被重定向时也能等。
+func WaitForKey() {
 	tty, err := os.Open("/dev/tty")
 	if err != nil {
 		var b [1]byte
@@ -66,8 +68,8 @@ func waitForKey() {
 
 // ---------------------------------------------------------------- 剪贴板
 
-// readClipboardText 读取剪贴板文本：macOS 用 pbpaste；Linux 依次尝试 wl-paste / xclip / xsel。
-func readClipboardText() (string, error) {
+// ReadClipboardText 读取剪贴板文本：macOS 用 pbpaste；Linux 依次尝试 wl-paste / xclip / xsel。
+func ReadClipboardText() (string, error) {
 	type cmdSpec struct {
 		name string
 		args []string
@@ -106,26 +108,14 @@ func readClipboardText() (string, error) {
 	return "", errors.New("无文本内容")
 }
 
-// newStateFactory：Linux / macOS 使用 Go 标准库 + 翻译自 OpenSSL 的 AVX2 SHA-2 汇编：
-// SHA224/SHA256 在无 SHA-NI 的 amd64 CPU 上走 AVX2 汇编，SHA384/SHA512 在有
-// AVX2+BMI2 的 amd64 CPU 上走 AVX2 汇编（其余情况仍用标准库自带的汇编/SHA-NI）。
-func newStateFactory() func(string) (hashState, error) {
-	if strings.TrimSpace(os.Getenv("HASH_DEBUG")) != "" {
-		if nativeHashAvailable() {
-			fmt.Fprintf(os.Stderr, "[engine] Go 标准库 + AVX2 %s 汇编\n", strings.Join(nativeAlgorithms(), "/"))
-		} else {
-			fmt.Fprintln(os.Stderr, "[engine] Go 标准库")
-		}
-	}
-	return newNativeState
-}
-
 // ---------------------------------------------------------------- 右键菜单（仅 Windows）
 
-func installMenu(mode string) (string, error) {
+// InstallMenu 在非 Windows 平台返回错误。
+func InstallMenu(mode string) (string, error) {
 	return "", errors.New("右键菜单仅支持 Windows")
 }
 
-func uninstallMenu() (string, error) {
+// UninstallMenu 在非 Windows 平台返回错误。
+func UninstallMenu() (string, error) {
 	return "", errors.New("右键菜单仅支持 Windows")
 }

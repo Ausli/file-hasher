@@ -1,6 +1,6 @@
 //go:build amd64 && !purego && (linux || darwin)
 
-package main
+package hashing
 
 import (
 	"syscall"

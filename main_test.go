@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Ausli/file-hasher/internal/hashing"
 )
 
 const (
@@ -20,60 +22,6 @@ const (
 	sha384Hello = "6B3B69FF0A404F28D75E98A066D3FC64FFFD9940870CC68BECE28545B9A75086B343D7A1366838083E4B8F3CA6FD3C80"
 	sha512Hello = "DB3974A97F2407B7CAE1AE637C0030687A11913274D578492558E39C16C017DE84EACDC8C62FE34EE4E12B4B1428817F09B6A2760C3F8A664CEAE94D2434A593"
 )
-
-func TestParseClipboardHashes(t *testing.T) {
-	cases := []struct {
-		name  string
-		text  string
-		algo  string
-		hex   string
-		count int
-	}{
-		{"prefix colon lowercase", "sha256:" + strings.ToLower(sha256Hello), "SHA256", sha256Hello, 1},
-		{"prefix equals uppercase", "SHA256 = " + sha256Hello, "SHA256", sha256Hello, 1},
-		{"prefix hyphenated", "SHA-512: " + strings.ToLower(sha512Hello), "SHA512", sha512Hello, 1},
-		{"prefix sha224", "SHA-224: " + strings.ToLower(sha224Hello), "SHA224", sha224Hello, 1},
-		{"raw hex sha224", strings.ToLower(sha224Hello), "SHA224", sha224Hello, 1},
-		{"prefix inside sentence", "校验值 sha256:" + strings.ToLower(sha256Hello) + " 请核对", "SHA256", sha256Hello, 1},
-		{"raw hex sha512", strings.ToLower(sha512Hello), "SHA512", sha512Hello, 1},
-		{"raw hex md5", strings.ToLower(md5Hello), "MD5", md5Hello, 1},
-		{"raw hex sha1", strings.ToLower(sha1Hello), "SHA1", sha1Hello, 1},
-		{"sha256sum line", strings.ToLower(sha256Hello) + "  setup.exe", "SHA256", sha256Hello, 1},
-		{"bsd style", "SHA256 (setup.exe) = " + strings.ToLower(sha256Hello), "SHA256", sha256Hello, 1},
-		{"unsupported sha3", "sha3-256:" + strings.ToLower(sha256Hello), "", sha256Hello, 1},
-		{"plain text", "hello world, no hash here", "", "", 0},
-		{"empty", "", "", "", 0},
-		{"whitespace only", "   \n\t ", "", "", 0},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			got := parseClipboardHashes(c.text)
-			if c.count == 0 {
-				if len(got) != 0 {
-					t.Fatalf("expected no candidates, got %+v", got)
-				}
-				return
-			}
-			if len(got) != c.count {
-				t.Fatalf("expected %d candidate(s), got %d: %+v", c.count, len(got), got)
-			}
-			if got[0].algo != c.algo || got[0].hex != c.hex {
-				t.Fatalf("got %+v, want algo=%q hex=%q", got[0], c.algo, c.hex)
-			}
-		})
-	}
-}
-
-func TestParseClipboardHashesMultiple(t *testing.T) {
-	text := "下载说明\r\nsha256:" + strings.ToLower(sha256Hello) + "\r\nMD5: " + strings.ToLower(md5Hello) + "\r\n"
-	got := parseClipboardHashes(text)
-	if len(got) != 2 {
-		t.Fatalf("expected 2 candidates, got %d: %+v", len(got), got)
-	}
-	if got[0].algo != "SHA256" || got[1].algo != "MD5" {
-		t.Fatalf("unexpected order: %+v", got)
-	}
-}
 
 func TestNormalizeAlgorithms(t *testing.T) {
 	got, err := normalizeAlgorithms([]string{"md5, sha256;MD5、sha512"})
@@ -165,7 +113,7 @@ func TestComputeHashesKnownVectors(t *testing.T) {
 	if err := os.WriteFile(hello, []byte("hello world\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	results, err := computeHashes(hello, supportedAlgorithms, 4<<20, newStdState)
+	results, err := computeHashes(hello, hashing.Algorithms(), 4<<20, hashing.NewStdState)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +141,7 @@ func TestComputeHashesKnownVectors(t *testing.T) {
 	if err := os.WriteFile(empty, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	results, err = computeHashes(empty, []string{"MD5", "SHA256", "SHA512"}, 1024, newStdState)
+	results, err = computeHashes(empty, []string{"MD5", "SHA256", "SHA512"}, 1024, hashing.NewStdState)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +169,7 @@ func TestComputeHashesChunkBoundaries(t *testing.T) {
 	if err := os.WriteFile(p, data, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	results, err := computeHashes(p, supportedAlgorithms, 4093, newStdState)
+	results, err := computeHashes(p, hashing.Algorithms(), 4093, hashing.NewStdState)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +198,7 @@ func TestComputeHashesChunkBoundaries(t *testing.T) {
 }
 
 func TestComputeHashesMissingFile(t *testing.T) {
-	if _, err := computeHashes(filepath.Join(t.TempDir(), "no-such-file"), []string{"MD5"}, 1024, newStdState); err == nil {
+	if _, err := computeHashes(filepath.Join(t.TempDir(), "no-such-file"), []string{"MD5"}, 1024, hashing.NewStdState); err == nil {
 		t.Fatal("expected error for missing file")
 	}
 }

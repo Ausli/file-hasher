@@ -1,6 +1,6 @@
 //go:build benchsha256 && amd64 && !purego
 
-package main
+package hashing
 
 // 配对基准测试（只在带 benchsha256 构建标签时编译，不影响正常测试）：
 //
@@ -92,58 +92,27 @@ func (s *subprocessState) ReportedMBps() float64 { return s.mbps }
 // benchDigest 与 sha256AVX2Digest 等价，但压缩函数可替换，用于测试生成的各个变体。
 type benchDigest struct {
 	h     [8]uint32
-	x     [64]byte
-	nx    int
-	len   uint64
+	buf   mdBuffer
 	block func(*[8]uint32, []byte)
 }
 
 func (d *benchDigest) Reset() {
-	d.h = [8]uint32{
-		0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-		0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
-	}
-	d.nx = 0
-	d.len = 0
+	d.h = sha256IV
+	d.buf.reset()
 }
 
 func (d *benchDigest) Write(p []byte) error {
-	nn := len(p)
-	d.len += uint64(nn)
-	if d.nx > 0 {
-		n := copy(d.x[d.nx:], p)
-		d.nx += n
-		if d.nx == 64 {
-			d.block(&d.h, d.x[:])
-			d.nx = 0
-		}
-		p = p[n:]
-	}
-	if len(p) >= 64 {
-		n := len(p) &^ 63
-		d.block(&d.h, p[:n])
-		p = p[n:]
-	}
-	if len(p) > 0 {
-		d.nx = copy(d.x[:], p)
-	}
+	mdWrite(&d.buf, &d.h, p, 64, d.block)
 	return nil
 }
 
 func (d *benchDigest) Sum() []byte {
 	d0 := *d
 	var tmp [128]byte
-	n := d0.nx
-	copy(tmp[:], d0.x[:n])
-	tmp[n] = 0x80
-	padLen := 64
-	if n >= 56 {
-		padLen = 128
-	}
-	binary.BigEndian.PutUint64(tmp[padLen-8:], d0.len<<3)
-	d0.block(&d0.h, tmp[:64])
-	if padLen == 128 {
-		d0.block(&d0.h, tmp[64:])
+	b1, b2 := mdPad(&d0.buf, tmp[:], 64, 8)
+	d.block(&d0.h, b1)
+	if b2 != nil {
+		d.block(&d0.h, b2)
 	}
 	var out [32]byte
 	for i, v := range d0.h {
@@ -154,8 +123,8 @@ func (d *benchDigest) Sum() []byte {
 
 func (d *benchDigest) Close() {}
 
-func benchVariant(block func(*[8]uint32, []byte)) func(string) (hashState, error) {
-	return func(name string) (hashState, error) {
+func benchVariant(block func(*[8]uint32, []byte)) func(string) (State, error) {
+	return func(name string) (State, error) {
 		if name != "SHA256" {
 			return nil, fmt.Errorf("unsupported algorithm %q", name)
 		}
@@ -175,16 +144,16 @@ func TestBenchSHA256(t *testing.T) {
 	}
 
 	names := []string{"ours", "ossl-asm", "stdlib"}
-	factories := []func(string) (hashState, error){
+	factories := []func(string) (State, error){
 		benchVariant(sha256BlockBenchOurs),
 		benchVariant(sha256BlockAVX2),
-		newStdState,
+		NewStdState,
 	}
 	opensslIdx := -1
 	if bin := os.Getenv("BENCH_OPENSSL_BIN"); bin != "" {
 		opensslIdx = len(names)
 		names = append(names, "openssl")
-		factories = append(factories, func(string) (hashState, error) {
+		factories = append(factories, func(string) (State, error) {
 			return &subprocessState{bin: bin}, nil
 		})
 	} else {
@@ -216,7 +185,7 @@ func TestBenchSHA256(t *testing.T) {
 		}
 	}
 
-	measure := func(f func(string) (hashState, error)) float64 {
+	measure := func(f func(string) (State, error)) float64 {
 		st, err := f("SHA256")
 		if err != nil {
 			t.Fatal(err)

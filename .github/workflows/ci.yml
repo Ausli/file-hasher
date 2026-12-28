@@ -229,21 +229,27 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq qemu-user >/dev/null
 
-      - name: Build static test binary & program
+      - name: Build static test binaries & program
         env:
           CGO_ENABLED: "0"
         run: |
           set -euo pipefail
-          go test -c -o file-hasher.test .
+          go test -c -o root.test .
+          go test -c -o hashing.test ./internal/hashing
+          go test -c -o clipboard.test ./internal/clipboard
           go build -trimpath -ldflags "-s -w" -o file-hasher .
 
-      - name: Run hash tests under QEMU (${{ matrix.cpu }})
+      - name: Run tests under QEMU (${{ matrix.cpu }})
         shell: bash
         run: |
           set -euo pipefail
-          # 只跑与哈希实现相关的测试；-test.short 跳过 512 MiB 长度边界测试（模拟执行太慢）
-          qemu-x86_64 -cpu "${{ matrix.cpu }}" ./file-hasher.test -test.short -test.v \
-            -test.run '^(TestSHA|TestDetect|TestNewNativeState|TestASM)' 2>&1 | tee qemu-test.log
+          # 哈希引擎（AVX2 汇编 / CPU 检测 / 静态审计 / 保护页）；-test.short 跳过 512 MiB 长度边界测试
+          qemu-x86_64 -cpu "${{ matrix.cpu }}" ./hashing.test -test.short -test.v \
+            -test.run '^(TestSHA|TestDetect|TestASM)' 2>&1 | tee qemu-hashing.log
+          # 根包（计算管线 / CLI）与剪贴板解析
+          qemu-x86_64 -cpu "${{ matrix.cpu }}" ./root.test -test.short -test.v \
+            -test.run '^(TestCompute|TestParse|TestNormalize|TestFormat)' 2>&1 | tee qemu-root.log
+          qemu-x86_64 -cpu "${{ matrix.cpu }}" ./clipboard.test -test.short -test.v 2>&1 | tee qemu-clipboard.log
 
       - name: Smoke test binary under QEMU (${{ matrix.cpu }})
         shell: bash
@@ -261,7 +267,7 @@ jobs:
         shell: bash
         run: |
           echo "== ${{ matrix.cpu }} =="
-          grep -E 'cpuHasAVX2BMI2=|detectSHA|SKIP' qemu-test.log | head -20 || true
+          grep -E 'cpuHasAVX2BMI2=|detectSHA|SKIP' qemu-hashing.log | head -20 || true
           cat engine.log 2>/dev/null || true
 
   # ---------- Fuzz 冒烟（每个目标 25 秒） ----------
@@ -272,7 +278,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [FuzzSHA256AVX2, FuzzSHA224AVX2, FuzzSHA512AVX2, FuzzParseClipboard, FuzzParseArgs]
+        include:
+          - { target: FuzzSHA256AVX2, pkg: ./internal/hashing }
+          - { target: FuzzSHA224AVX2, pkg: ./internal/hashing }
+          - { target: FuzzSHA512AVX2, pkg: ./internal/hashing }
+          - { target: FuzzParseClipboard, pkg: ./internal/clipboard }
+          - { target: FuzzParseArgs, pkg: . }
     steps:
       - uses: actions/checkout@v4
 
@@ -283,7 +294,7 @@ jobs:
           cache-dependency-path: go.mod
 
       - name: go test -fuzz ${{ matrix.target }}
-        run: go test -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime 25s .
+        run: go test -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime 25s ${{ matrix.pkg }}
 
   # ---------- Windows 测试一通过，先发布 pre-release ----------
   prerelease-windows:

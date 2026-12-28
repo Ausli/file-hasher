@@ -1,6 +1,6 @@
 //go:build amd64 && !purego && (windows || linux || darwin)
 
-package main
+package hashing
 
 // 汇编层对抗性安全测试（针对翻译自 OpenSSL 的 sha256_openssl_avx2_amd64.s /
 // sha512_openssl_avx2_amd64.s）：

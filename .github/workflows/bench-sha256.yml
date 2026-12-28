@@ -9,12 +9,13 @@ on:
   push:
     branches: [exp/sha2-avx2]
     paths:
-      - 'bench_*'
       - 'bench/**'
-      - 'sha256_avx2_amd64.s'
-      - 'sha256_avx2_bench_amd64.s'
-      - 'sha256_openssl_avx2_amd64.s'
-      - 'sha256_avx2_amd64.go'
+      - 'internal/hashing/bench_*'
+      - 'internal/hashing/sha256_avx2_bench_amd64.s'
+      - 'internal/hashing/sha256_openssl_avx2_amd64.s'
+      - 'internal/hashing/sha256_avx2_amd64.go'
+      - 'internal/hashing/hashing.go'
+      - 'internal/hashing/digest.go'
       - 'sha256_avx2_gen.go'
       - '.github/workflows/bench-sha256.yml'
 
@@ -101,7 +102,7 @@ jobs:
         run: |
           set -o pipefail
           CPU=$(($(nproc) - 1))
-          BENCH_OPENSSL_BIN="$PWD/openssl_bench" taskset -c "$CPU" go test -tags benchsha256 -run TestBenchSHA256 -v -count=1 . 2>&1 | tee bench.txt || true
+          BENCH_OPENSSL_BIN="$PWD/openssl_bench" taskset -c "$CPU" go test -tags benchsha256 -run TestBenchSHA256 -v -count=1 ./internal/hashing 2>&1 | tee bench.txt || true
           cat sysinfo.txt bench.txt > bench-result.txt 2>/dev/null || true
 
       - name: Run benchmark (Windows)
@@ -109,7 +110,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          go test -tags benchsha256 -run TestBenchSHA256 -v -count=1 . 2>&1 | tee bench.txt || true
+          go test -tags benchsha256 -run TestBenchSHA256 -v -count=1 ./internal/hashing 2>&1 | tee bench.txt || true
           cat sysinfo.txt bench.txt > bench-result.txt 2>/dev/null || true
 
       - name: Publish result to bench-results-${{ matrix.id }}

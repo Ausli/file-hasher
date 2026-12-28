@@ -1,6 +1,6 @@
 //go:build !amd64 || purego
 
-package main
+package hashing
 
 import "hash"
 
@@ -9,13 +9,12 @@ func detectSHA224AVX2() bool { return false }
 func detectSHA256AVX2() bool { return false }
 func detectSHA512AVX2() bool { return false }
 
-func sha224NativeAvailable() bool { return false }
-func sha256NativeAvailable() bool { return false }
-func sha384NativeAvailable() bool { return false }
-func sha512NativeAvailable() bool { return false }
+// NativeAvailable 报告是否有任意 SHA-2 算法可走 AVX2 汇编（非 amd64 恒为 false）。
+func NativeAvailable() bool { return false }
 
-func nativeHashAvailable() bool      { return false }
-func nativeAlgorithms() []string     { return nil }
+// NativeAlgorithms 返回当前 CPU 上可走 AVX2 汇编的算法名（非 amd64 恒为 nil）。
+func NativeAlgorithms() []string { return nil }
+
 func newSHA224Native() hash.Hash     { return nil }
 func newSHA256Native() hash.Hash     { return nil }
 func newSHA384Native() hash.Hash     { return nil }

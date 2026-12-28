@@ -516,9 +516,10 @@ func main() {
 		fmt.Fprintln(os.Stderr, "generated output contains formatting errors")
 		os.Exit(1)
 	}
-	if err := os.WriteFile("sha256_avx2_bench_amd64.s", bench.Bytes(), 0o644); err != nil {
+	const outPath = "internal/hashing/sha256_avx2_bench_amd64.s"
+	if err := os.WriteFile(outPath, bench.Bytes(), 0o644); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	fmt.Printf("wrote sha256_avx2_bench_amd64.s (%d bytes)\n", bench.Len())
+	fmt.Printf("wrote %s (%d bytes)\n", outPath, bench.Len())
 }
