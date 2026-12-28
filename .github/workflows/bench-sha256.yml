@@ -1,0 +1,113 @@
+name: SHA256 AVX2 Bench
+
+# 只在实验分支上运行；结果以单文件 force-push 到 bench-results-linux / bench-results-windows 分支，
+# 本地用 git fetch 即可读取（无需 gh CLI 或 Actions 日志下载权限）。
+on:
+  workflow_dispatch:
+  push:
+    branches: [exp/sha256-avx2]
+    paths:
+      - 'bench_sha256*'
+      - 'sha256_avx2_amd64.s'
+      - 'sha256_avx2_amd64.go'
+      - 'sha256_avx2_gen.go'
+      - '.github/workflows/bench-sha256.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bench-sha256-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bench:
+    name: Bench (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, id: linux }
+          - { os: windows-latest, id: windows }
+    env:
+      # 若 CPU 有 SHA-NI，让 OpenSSL 走 AVX2 路径（清 CPUID.7:EBX 的 SHA 位 bit29），
+      # 这样与自研 AVX2 对比的是同一条指令路径；Go 标准库不受该变量影响。
+      OPENSSL_ia32cap: ":~0x20000000"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.mod
+
+      - name: System info
+        shell: bash
+        run: |
+          set -u
+          {
+            echo "=== date ==="; date -u
+            echo "=== runner ==="; echo "${{ matrix.os }}"
+            echo "=== go ==="; go version
+            if [ "$RUNNER_OS" = "Linux" ]; then
+              echo "=== uname ==="; uname -a
+              echo "=== lscpu ==="; lscpu || true
+              echo "=== cpu flags ==="; grep -m1 '^flags' /proc/cpuinfo | tr ' ' '\n' | grep -E '^(avx2|bmi1|bmi2|sha_ni|avx512f)$' | sort -u || true
+              echo "=== gcc ==="; gcc --version | head -1 || true
+              echo "=== openssl ==="; openssl version -a || true
+            else
+              echo "=== cpu ==="; wmic cpu get Name,NumberOfCores,NumberOfLogicalProcessors || true
+              echo "=== openssl ==="; openssl version || true
+            fi
+            echo "=== OPENSSL_ia32cap ==="; echo "$OPENSSL_ia32cap"
+          } > sysinfo.txt 2>&1 || true
+          cat sysinfo.txt
+
+      - name: Install libssl-dev (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libssl-dev >/dev/null
+
+      - name: Run benchmark (Linux, pinned CPU)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -o pipefail
+          CPU=$(($(nproc) - 1))
+          taskset -c "$CPU" go test -tags benchsha256 -run TestBenchSHA256 -v -count=1 . 2>&1 | tee bench.txt || true
+          cat sysinfo.txt bench.txt > bench-result.txt 2>/dev/null || true
+
+      - name: Run benchmark (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -o pipefail
+          go test -tags benchsha256 -run TestBenchSHA256 -v -count=1 . 2>&1 | tee bench.txt || true
+          cat sysinfo.txt bench.txt > bench-result.txt 2>/dev/null || true
+
+      - name: Publish result to bench-results-${{ matrix.id }}
+        if: always()
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: bench-results-${{ matrix.id }}
+        run: |
+          set -euo pipefail
+          mkdir -p publish
+          if [ -f bench-result.txt ]; then
+            cp bench-result.txt publish/result.txt
+          elif [ -f sysinfo.txt ]; then
+            cp sysinfo.txt publish/result.txt
+          else
+            echo "no output" > publish/result.txt
+          fi
+          cd publish
+          git init -q
+          git checkout -q -b "$BRANCH"
+          git add result.txt
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "bench(${{ matrix.id }}): run ${{ github.run_number }}"
+          git push -q -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/${BRANCH}"
