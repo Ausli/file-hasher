@@ -36,16 +36,22 @@ const benchSize = 32 << 20
 // 基准变体（由 sha256_avx2_gen.go 生成到 sha256_avx2_bench_amd64.s）。
 //
 //go:noescape
-func sha256BlockBenchAlign(state *[8]uint32, data []byte)
-
-//go:noescape
-func sha256BlockBenchPtr(state *[8]uint32, data []byte)
-
-//go:noescape
-func sha256BlockBenchPtrAlign(state *[8]uint32, data []byte)
-
-//go:noescape
 func sha256BlockBenchPtr8(state *[8]uint32, data []byte)
+
+//go:noescape
+func sha256BlockBenchAlign16(state *[8]uint32, data []byte)
+
+//go:noescape
+func sha256BlockBenchSchedFirst(state *[8]uint32, data []byte)
+
+//go:noescape
+func sha256BlockBenchSchedFirstPtr(state *[8]uint32, data []byte)
+
+//go:noescape
+func sha256BlockBenchPtr8a16(state *[8]uint32, data []byte)
+
+//go:noescape
+func sha256BlockBenchPtr8na(state *[8]uint32, data []byte)
 
 // throughputReporter 由自行计时的状态实现（如 OpenSSL 子进程）：
 // 其 Write 内部已完成计时，measure 直接读取它报告的结果，不再用 Go 侧墙钟重复计时。
@@ -173,13 +179,15 @@ func TestBenchSHA256(t *testing.T) {
 		d.Reset()
 		return &stdState{d}, nil
 	}
-	names := []string{"base", "align", "ptr", "ptr-align", "ptr8", "stdlib"}
+	names := []string{"base", "ptr8", "align16", "schedfirst", "sf-ptr", "ptr8-a16", "ptr8-na", "stdlib"}
 	factories := []func(string) (hashState, error){
 		baseFactory,
-		benchVariant(sha256BlockBenchAlign),
-		benchVariant(sha256BlockBenchPtr),
-		benchVariant(sha256BlockBenchPtrAlign),
 		benchVariant(sha256BlockBenchPtr8),
+		benchVariant(sha256BlockBenchAlign16),
+		benchVariant(sha256BlockBenchSchedFirst),
+		benchVariant(sha256BlockBenchSchedFirstPtr),
+		benchVariant(sha256BlockBenchPtr8a16),
+		benchVariant(sha256BlockBenchPtr8na),
 		newStdState,
 	}
 	opensslIdx := -1

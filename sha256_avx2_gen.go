@@ -42,11 +42,12 @@ var k256 = [64]uint32{
 	0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 }
 
-// variantOpts 控制生成实现的微架构选项；生产实现用全 false 的默认值。
+// variantOpts 控制生成实现的微架构选项；生产实现用全 false/0 的默认值。
 type variantOpts struct {
-	ptr     bool // true: R14 作 W+K 基址指针（off(R14)）；false: R14 作变址（off(SP)(R14*1)）
-	align   bool // true: 热循环前加 PCALIGN $32
-	blockB8 bool // true: 块 B 用 8 轮一循环（8 次）；false: 16 轮一循环（4 次）
+	ptr        bool // true: R14 作 W+K 基址指针（off(R14)）；false: R14 作变址（off(SP)(R14*1)）
+	align      int  // 0/16/32：热循环前加 PCALIGN $align
+	blockB8    bool // true: 块 B 用 8 轮一循环（8 次）；false: 16 轮一循环（4 次）
+	schedFirst bool // true: 按 OpenSSL 式交错（每条调度指令后跟 3 条轮函数，再 K 加法 + 剩余 9 条 + 存栈）
 }
 
 // roundRegs 保存 8 个状态寄存器与 5 个临时寄存器的当前名字。
@@ -206,20 +207,39 @@ func emitInitRoundRegs(out *bytes.Buffer) {
 
 // emitBlockALoopBody 生成块 A 的 16 轮循环体：16 轮轮函数 + 4 组消息调度交错。
 // 窗口寄存器转 4 次回到原位，寄存器名在每轮循环里保持一致。
-func emitBlockALoopBody(out *bytes.Buffer, ptr bool) {
+func emitBlockALoopBody(out *bytes.Buffer, opts variantOpts) {
 	window := [4]string{"Y4", "Y5", "Y6", "Y7"}
 	regs := newRoundRegs()
 	for g := 0; g < 4; g++ {
-		sched, newWin := schedGroup(window, g, ptr)
+		sched, newWin := schedGroup(window, g, opts.ptr)
 		window = newWin
 		var roundInstrs []string
 		for k := 0; k < 4; k++ {
 			rr := g*4 + k
 			off := 32*(rr/4) + 4*(rr%4)
-			roundInstrs = append(roundInstrs, regs.round(off, ptr)...)
+			roundInstrs = append(roundInstrs, regs.round(off, opts.ptr)...)
 			regs.rotate()
 		}
-		emit(out, interleave(roundInstrs, sched)...)
+		if opts.schedFirst {
+			// OpenSSL 式交错：29 条调度指令各后跟 3 条轮函数（共 87 条），
+			// 然后 K 加法、剩余 9 条轮函数、存栈。
+			if len(roundInstrs) != 96 || len(sched) != 31 {
+				panic("unexpected instruction counts")
+			}
+			var out2 []string
+			ri := 0
+			for si := 0; si < 29; si++ {
+				out2 = append(out2, sched[si])
+				out2 = append(out2, roundInstrs[ri], roundInstrs[ri+1], roundInstrs[ri+2])
+				ri += 3
+			}
+			out2 = append(out2, sched[29]) // K 加法
+			out2 = append(out2, roundInstrs[ri:]...)
+			out2 = append(out2, sched[30]) // 存栈
+			emit(out, out2...)
+		} else {
+			emit(out, interleave(roundInstrs, sched)...)
+		}
 	}
 }
 
@@ -375,11 +395,11 @@ TEXT ·%s(SB), NOSPLIT, $%d-32
 	} else {
 		emit(out, "XORL R14, R14")
 	}
-	if opts.align {
-		emit(out, "PCALIGN $32")
+	if opts.align > 0 {
+		emit(out, fmt.Sprintf("PCALIGN $%d", opts.align))
 	}
 	fmt.Fprintf(out, "%s:\n", label("block_a_loop"))
-	emitBlockALoopBody(out, opts.ptr)
+	emitBlockALoopBody(out, opts)
 	emit(out, "ADDQ $128, BP", "ADDQ $128, R14")
 	if opts.ptr {
 		emit(out, "CMPQ R14, 528(SP)")
@@ -406,8 +426,8 @@ TEXT ·%s(SB), NOSPLIT, $%d-32
 	} else {
 		emit(out, "MOVQ $16, R14")
 	}
-	if opts.align {
-		emit(out, "PCALIGN $32")
+	if opts.align > 0 {
+		emit(out, fmt.Sprintf("PCALIGN $%d", opts.align))
 	}
 	fmt.Fprintf(out, "%s:\n", label("block_b_loop"))
 	if opts.blockB8 {
@@ -496,10 +516,12 @@ func main() {
 		sym  string
 		opts variantOpts
 	}{
-		{"sha256BlockBenchAlign", variantOpts{align: true}},
-		{"sha256BlockBenchPtr", variantOpts{ptr: true}},
-		{"sha256BlockBenchPtrAlign", variantOpts{ptr: true, align: true}},
-		{"sha256BlockBenchPtr8", variantOpts{ptr: true, align: true, blockB8: true}},
+		{"sha256BlockBenchPtr8", variantOpts{ptr: true, align: 32, blockB8: true}},
+		{"sha256BlockBenchAlign16", variantOpts{align: 16}},
+		{"sha256BlockBenchSchedFirst", variantOpts{schedFirst: true}},
+		{"sha256BlockBenchSchedFirstPtr", variantOpts{ptr: true, schedFirst: true}},
+		{"sha256BlockBenchPtr8a16", variantOpts{ptr: true, align: 16, blockB8: true}},
+		{"sha256BlockBenchPtr8na", variantOpts{ptr: true, blockB8: true}},
 	} {
 		emitFunction(&bench, v.sym, v.opts)
 	}

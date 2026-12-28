@@ -35,6 +35,7 @@ jobs:
         include:
           - { os: ubuntu-latest, id: linux-1 }
           - { os: ubuntu-latest, id: linux-2 }
+          - { os: ubuntu-latest, id: linux-3 }
           - { os: windows-latest, id: windows-1 }
     env:
       # 若 CPU 有 SHA-NI，让 OpenSSL 走 AVX2 路径（清 CPUID.7:EBX 的 SHA 位 bit29），
