@@ -15,6 +15,7 @@ import (
 const (
 	md5Hello    = "6F5902AC237024BDD0C176CB93063DC4"
 	sha1Hello   = "22596363B3DE40B06F981FB85D82312E8C0ED511"
+	sha224Hello = "95041DD60AB08C0BF5636D50BE85FE9790300F39EB84602858A9B430"
 	sha256Hello = "A948904F2F0F479B8F8197694B30184B0D2ED1C1CD2A1EC0FB85D299A192A447"
 	sha384Hello = "6B3B69FF0A404F28D75E98A066D3FC64FFFD9940870CC68BECE28545B9A75086B343D7A1366838083E4B8F3CA6FD3C80"
 	sha512Hello = "DB3974A97F2407B7CAE1AE637C0030687A11913274D578492558E39C16C017DE84EACDC8C62FE34EE4E12B4B1428817F09B6A2760C3F8A664CEAE94D2434A593"
@@ -31,6 +32,8 @@ func TestParseClipboardHashes(t *testing.T) {
 		{"prefix colon lowercase", "sha256:" + strings.ToLower(sha256Hello), "SHA256", sha256Hello, 1},
 		{"prefix equals uppercase", "SHA256 = " + sha256Hello, "SHA256", sha256Hello, 1},
 		{"prefix hyphenated", "SHA-512: " + strings.ToLower(sha512Hello), "SHA512", sha512Hello, 1},
+		{"prefix sha224", "SHA-224: " + strings.ToLower(sha224Hello), "SHA224", sha224Hello, 1},
+		{"raw hex sha224", strings.ToLower(sha224Hello), "SHA224", sha224Hello, 1},
 		{"prefix inside sentence", "校验值 sha256:" + strings.ToLower(sha256Hello) + " 请核对", "SHA256", sha256Hello, 1},
 		{"raw hex sha512", strings.ToLower(sha512Hello), "SHA512", sha512Hello, 1},
 		{"raw hex md5", strings.ToLower(md5Hello), "MD5", md5Hello, 1},
@@ -83,6 +86,13 @@ func TestNormalizeAlgorithms(t *testing.T) {
 	}
 	if _, err := normalizeAlgorithms([]string{"sha999"}); err == nil {
 		t.Fatal("expected error for unsupported algorithm")
+	}
+	got, err = normalizeAlgorithms([]string{"sha224, sha384, sha512"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, ",") != "SHA224,SHA384,SHA512" {
+		t.Fatalf("got %v", got)
 	}
 	if _, err := normalizeAlgorithms([]string{" , "}); err == nil {
 		t.Fatal("expected error for empty algorithm list")
@@ -162,6 +172,7 @@ func TestComputeHashesKnownVectors(t *testing.T) {
 	want := map[string]string{
 		"MD5":    md5Hello,
 		"SHA1":   sha1Hello,
+		"SHA224": sha224Hello,
 		"SHA256": sha256Hello,
 		"SHA384": sha384Hello,
 		"SHA512": sha512Hello,
@@ -216,12 +227,14 @@ func TestComputeHashesChunkBoundaries(t *testing.T) {
 	}
 	m := md5.Sum(data)
 	s1 := sha1.Sum(data)
+	s224 := sha256.Sum224(data)
 	s256 := sha256.Sum256(data)
 	s384 := sha512.Sum384(data)
 	s512 := sha512.Sum512(data)
 	want := map[string]string{
 		"MD5":    strings.ToUpper(hex.EncodeToString(m[:])),
 		"SHA1":   strings.ToUpper(hex.EncodeToString(s1[:])),
+		"SHA224": strings.ToUpper(hex.EncodeToString(s224[:])),
 		"SHA256": strings.ToUpper(hex.EncodeToString(s256[:])),
 		"SHA384": strings.ToUpper(hex.EncodeToString(s384[:])),
 		"SHA512": strings.ToUpper(hex.EncodeToString(s512[:])),

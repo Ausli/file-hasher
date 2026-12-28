@@ -7,10 +7,12 @@
 //  2. 每个算法一个 goroutine，各自跑在一个 CPU 核心上（MD5/SHA-1/SHA-2 单文件无法拆块并行，
 //     这是 Merkle–Damgård 结构决定的；能并行的只有“不同算法”）。
 //  3. 哈希实现：Windows 上优先动态加载 OpenSSL 的汇编实现（libcrypto-4-x64.dll /
-//     libcrypto-3-x64.dll 等，找到哪个用哪个）；SHA256 在无 SHA-NI、有 AVX2+BMI2 的
-//     amd64 CPU 上用自研 AVX2 汇编（sha256_avx2_amd64.s，由 sha256_avx2_gen.go 生成），
-//     其余情况退回 Go 标准库；Linux / macOS 使用 Go 标准库 + 自研 AVX2 SHA256
-//     （标准库内含 SHA-NI / ARMv8 SHA 等汇编实现，运行时自动选择）。
+//     libcrypto-3-x64.dll 等，找到哪个用哪个）；SHA224/SHA256 在无 SHA-NI、有
+//     AVX2+BMI2 的 amd64 CPU 上用自研/翻译的 AVX2 汇编（sha256_openssl_avx2_amd64.s），
+//     SHA384/SHA512 在有 AVX2+BMI2 的 amd64 CPU 上用 AVX2 汇编
+//     （sha512_openssl_avx2_amd64.s），其余情况退回 Go 标准库或 OpenSSL；
+//     Linux / macOS 使用 Go 标准库 + 自研 AVX2 SHA-2（标准库内含 SHA-NI / ARMv8 SHA
+//     等汇编实现，运行时自动选择）。
 //  4. 默认计算 MD5、SHA256、SHA512，并自动读取剪贴板里的哈希文本进行比对、高亮一致项。
 //  5. 原生可执行文件启动只需几毫秒。
 package main
@@ -34,7 +36,7 @@ import (
 	"time"
 )
 
-var supportedAlgorithms = []string{"MD5", "SHA1", "SHA256", "SHA384", "SHA512"}
+var supportedAlgorithms = []string{"MD5", "SHA1", "SHA224", "SHA256", "SHA384", "SHA512"}
 
 // 平台相关函数由 platform_windows.go / platform_unix.go 提供：
 //
@@ -151,6 +153,8 @@ func normalizeAlgoName(s string) (string, bool) {
 		return "SHA1", true
 	case "SHA256", "SHA2256":
 		return "SHA256", true
+	case "SHA224", "SHA2224":
+		return "SHA224", true
 	case "SHA384", "SHA2384":
 		return "SHA384", true
 	case "SHA512", "SHA2512":
@@ -161,7 +165,7 @@ func normalizeAlgoName(s string) (string, bool) {
 
 func looksLikeUnsupportedHash(s string) bool {
 	k := normalizeAlgoKey(s)
-	for _, p := range []string{"SHA3", "SHA224", "SHA512224", "SHA512256", "KECCAK", "BLAKE", "SM3", "RIPEMD", "CRC", "XXH", "MD4", "MD2", "TIGER", "WHIRLPOOL", "GOST", "STREEBOG"} {
+	for _, p := range []string{"SHA3", "SHA512224", "SHA512256", "KECCAK", "BLAKE", "SM3", "RIPEMD", "CRC", "XXH", "MD4", "MD2", "TIGER", "WHIRLPOOL", "GOST", "STREEBOG"} {
 		if strings.HasPrefix(k, p) {
 			return true
 		}
@@ -177,6 +181,8 @@ func algoFromHexLen(n int) string {
 		return "SHA1"
 	case 64:
 		return "SHA256"
+	case 56:
+		return "SHA224"
 	case 96:
 		return "SHA384"
 	case 128:
@@ -359,6 +365,8 @@ func newStdState(name string) (hashState, error) {
 		return &stdState{md5.New()}, nil
 	case "SHA1":
 		return &stdState{sha1.New()}, nil
+	case "SHA224":
+		return &stdState{sha256.New224()}, nil
 	case "SHA256":
 		return &stdState{sha256.New()}, nil
 	case "SHA384":
@@ -369,13 +377,12 @@ func newStdState(name string) (hashState, error) {
 	return nil, fmt.Errorf("不支持的算法: %s", name)
 }
 
-// newNativeState：SHA256 在支持的 CPU（amd64、无 SHA-NI、有 AVX2+BMI2）上
-// 用自研 AVX2 汇编压缩函数（sha256_avx2_amd64.s），其余情况走 Go 标准库。
+// newNativeState：SHA224/SHA256 在无 SHA-NI、有 AVX2+BMI2 的 amd64 CPU 上用自研
+// AVX2 汇编压缩函数；SHA384/SHA512 在有 AVX2+BMI2 的 amd64 CPU 上用自研 AVX2 汇编；
+// 其余情况走 Go 标准库。
 func newNativeState(name string) (hashState, error) {
-	if name == "SHA256" {
-		if h := newSHA256Native(); h != nil {
-			return &stdState{h}, nil
-		}
+	if h := newNativeHash(name); h != nil {
+		return &stdState{h}, nil
 	}
 	return newStdState(name)
 }
@@ -704,7 +711,7 @@ func printHelp() {
 	fmt.Println(`用法: file-hasher <文件路径> [-a 算法列表] [-nopause] [-noclipboard] [-b 缓冲MB]
 
   默认算法: MD5、SHA256、SHA512（各占一个线程并行计算）
-  可选算法: MD5、SHA1、SHA256、SHA384、SHA512，多个用逗号分隔
+  可选算法: MD5、SHA1、SHA224、SHA256、SHA384、SHA512，多个用逗号分隔
   剪贴板对比: 自动读取剪贴板里的文本哈希并比对，一致的算法会在结果里高亮标出。
               支持 sha256:xxxx、sha256=xxxx、SHA256 (文件名) = xxxx、裸十六进制、
               sha256sum 输出行（"哈希  文件名"）等格式；剪贴板里出现了某个算法时
@@ -723,7 +730,7 @@ func printHelp() {
 示例:
   file-hasher "D:\downloads\setup.exe"
   file-hasher -FilePath "D:\downloads\setup.exe"
-  file-hasher "D:\downloads\setup.exe" -a MD5,SHA1,SHA256,SHA384,SHA512
+  file-hasher "D:\downloads\setup.exe" -a MD5,SHA1,SHA224,SHA256,SHA384,SHA512
   file-hasher "D:\downloads\setup.exe" -a SHA256 -nopause
   file-hasher -install-menu            # 右键菜单设为「常规」
   file-hasher -install-menu all        # 改为「全部」（覆盖之前的配置）`)

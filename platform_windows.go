@@ -320,6 +320,7 @@ func loadOpenSSL() *evpEngine {
 			md: map[string]*syscall.LazyProc{
 				"MD5":    dll.NewProc("EVP_md5"),
 				"SHA1":   dll.NewProc("EVP_sha1"),
+				"SHA224": dll.NewProc("EVP_sha224"),
 				"SHA256": dll.NewProc("EVP_sha256"),
 				"SHA384": dll.NewProc("EVP_sha384"),
 				"SHA512": dll.NewProc("EVP_sha512"),
@@ -376,9 +377,10 @@ func cString(p uintptr) string {
 // HASH_DEBUG=1 会在 stderr 打印实际使用的引擎和 DLL 路径。
 //
 // 自动模式（HASH_ENGINE 未设置）：
-//   - 找到 OpenSSL：MD5/SHA1/SHA384/SHA512 用 OpenSSL；SHA256 在无 SHA-NI 但有 AVX2+BMI2 的 CPU 上
-//     用自研 AVX2 汇编（实测与 OpenSSL 持平或略快），有 SHA-NI 时仍用 OpenSSL（硬件指令更快）。
-//   - 没找到 OpenSSL：走 Go 标准库 + 自研 AVX2 SHA256。
+//   - 找到 OpenSSL：MD5/SHA1 用 OpenSSL；SHA224/SHA256 在无 SHA-NI 但有 AVX2+BMI2 的
+//     CPU 上用自研 AVX2 汇编，SHA384/SHA512 在有 AVX2+BMI2 的 CPU 上用自研 AVX2 汇编，
+//     其余情况用 OpenSSL。
+//   - 没找到 OpenSSL：走 Go 标准库 + 自研 AVX2 SHA-2 汇编。
 func newStateFactory() func(string) (hashState, error) {
 	pref := strings.ToLower(strings.TrimSpace(os.Getenv("HASH_ENGINE")))
 	debug := strings.TrimSpace(os.Getenv("HASH_DEBUG")) != ""
@@ -390,15 +392,13 @@ func newStateFactory() func(string) (hashState, error) {
 			if pref == "openssl" {
 				return eng.New
 			}
-			if sha256NativeAvailable() {
+			if nativeHashAvailable() {
 				if debug {
-					fmt.Fprintln(os.Stderr, "[engine] SHA256 使用自研 AVX2 汇编，其余算法使用 OpenSSL")
+					fmt.Fprintf(os.Stderr, "[engine] %s 使用自研 AVX2 汇编，其余算法使用 OpenSSL\n", strings.Join(nativeAlgorithms(), "/"))
 				}
 				return func(name string) (hashState, error) {
-					if name == "SHA256" {
-						if h := newSHA256Native(); h != nil {
-							return &stdState{h}, nil
-						}
+					if h := newNativeHash(name); h != nil {
+						return &stdState{h}, nil
 					}
 					return eng.New(name)
 				}
@@ -412,8 +412,8 @@ func newStateFactory() func(string) (hashState, error) {
 		}
 	}
 	if debug {
-		if sha256NativeAvailable() {
-			fmt.Fprintln(os.Stderr, "[engine] Go 标准库 + 自研 AVX2 SHA256 汇编")
+		if nativeHashAvailable() {
+			fmt.Fprintf(os.Stderr, "[engine] Go 标准库 + 自研 AVX2 %s 汇编\n", strings.Join(nativeAlgorithms(), "/"))
 		} else {
 			fmt.Fprintln(os.Stderr, "[engine] Go 标准库")
 		}
@@ -481,7 +481,7 @@ func regDeleteSubkey(path string) error {
 
 // installMenu 写入/覆盖当前用户的右键菜单项。菜单只有一个入口，模式二选一：
 //   - regular（默认）：常规，MD5 + SHA256 + SHA512
-//   - all：全部算法，MD5 + SHA1 + SHA256 + SHA384 + SHA512
+//   - all：全部算法，MD5 + SHA1 + SHA224 + SHA256 + SHA384 + SHA512
 //
 // 重复执行会用新配置覆盖旧配置。
 func installMenu(mode string) (string, error) {
@@ -492,7 +492,7 @@ func installMenu(mode string) (string, error) {
 		extra = ""
 	case "all", "full", "全部":
 		label = "查看文件哈希（全部）"
-		extra = " -a MD5,SHA1,SHA256,SHA384,SHA512"
+		extra = " -a MD5,SHA1,SHA224,SHA256,SHA384,SHA512"
 	default:
 		return "", fmt.Errorf("未知模式: %s（可选: regular / all）", mode)
 	}

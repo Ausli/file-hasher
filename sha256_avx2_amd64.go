@@ -51,7 +51,7 @@ func cpuHasAVX2BMI2() bool {
 	return hasAVX2BMI2
 }
 
-// detectSHA256AVX2 判断是否可以用自研的 AVX2 压缩函数：
+// detectSHA256AVX2 判断是否可以用自研的 AVX2 压缩函数（SHA224/SHA256 共用）：
 // 需要 AVX2 + BMI1 + BMI2、操作系统保存了 YMM 状态，并且没有 SHA-NI
 // （有 SHA-NI 时 Go 标准库的 SHA-NI 汇编更快，交给它）。
 func detectSHA256AVX2() bool {
@@ -59,8 +59,48 @@ func detectSHA256AVX2() bool {
 	return hasAVX2BMI2 && !hasSHA256Ext
 }
 
-// sha256NativeAvailable 报告 SHA256 是否走自研 AVX2 汇编（供 HASH_DEBUG 输出）。
+// detectSHA224AVX2 与 SHA256 使用同一压缩函数与同一组 CPU 条件（SHA-NI 同样覆盖 SHA224）。
+func detectSHA224AVX2() bool { return detectSHA256AVX2() }
+
+// detectSHA512AVX2 判断是否可以用自研的 SHA512 AVX2 压缩函数（SHA384/SHA512 共用）：
+// 需要 AVX2 + BMI1 + BMI2（不依赖 SHA-NI；Go 标准库的 SHA512 也只用到 AVX2）。
+func detectSHA512AVX2() bool {
+	cpuFeatOnce.Do(detectCPUFeatures)
+	return hasAVX2BMI2
+}
+
+// sha224NativeAvailable / sha256NativeAvailable / sha384NativeAvailable / sha512NativeAvailable
+// 报告对应算法是否走自研 AVX2 汇编（供 HASH_DEBUG 输出）。
+func sha224NativeAvailable() bool { return detectSHA224AVX2() }
 func sha256NativeAvailable() bool { return detectSHA256AVX2() }
+func sha384NativeAvailable() bool { return detectSHA512AVX2() }
+func sha512NativeAvailable() bool { return detectSHA512AVX2() }
+
+// nativeHashAvailable 报告是否有任意 SHA-2 算法可走自研 AVX2 汇编。
+func nativeHashAvailable() bool { return detectSHA256AVX2() || detectSHA512AVX2() }
+
+// nativeAlgorithms 返回当前 CPU 上可走自研 AVX2 汇编的算法名（保持展示顺序）。
+func nativeAlgorithms() []string {
+	var out []string
+	if detectSHA224AVX2() {
+		out = append(out, "SHA224", "SHA256")
+	}
+	if detectSHA512AVX2() {
+		out = append(out, "SHA384", "SHA512")
+	}
+	return out
+}
+
+// newSHA224Native 返回自研 AVX2 的 SHA224 hash.Hash；CPU 不支持时返回 nil。
+func newSHA224Native() hash.Hash {
+	if !detectSHA224AVX2() {
+		return nil
+	}
+	d := new(sha256AVX2Digest)
+	d.is224 = true
+	d.Reset()
+	return d
+}
 
 // newSHA256Native 返回自研 AVX2 的 SHA256 hash.Hash；CPU 不支持时返回 nil。
 func newSHA256Native() hash.Hash {
@@ -72,24 +112,57 @@ func newSHA256Native() hash.Hash {
 	return d
 }
 
-// sha256AVX2Digest 是使用 sha256BlockAVX2 的 SHA256 状态（FIPS 180-4 填充）。
+// newNativeHash 返回对应算法的自研 AVX2 hash.Hash；不支持该算法或 CPU 不支持时返回 nil。
+func newNativeHash(name string) hash.Hash {
+	switch name {
+	case "SHA224":
+		return newSHA224Native()
+	case "SHA256":
+		return newSHA256Native()
+	case "SHA384":
+		return newSHA384Native()
+	case "SHA512":
+		return newSHA512Native()
+	}
+	return nil
+}
+
+var (
+	sha256IV = [8]uint32{
+		0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+		0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+	}
+	sha224IV = [8]uint32{
+		0xc1059ed8, 0x367cd507, 0x3070dd17, 0xf70e5939,
+		0xffc00b31, 0x68581511, 0x64f98fa7, 0xbefa4fa4,
+	}
+)
+
+// sha256AVX2Digest 是使用 sha256BlockAVX2 的 SHA224/SHA256 状态（FIPS 180-4 填充）。
 type sha256AVX2Digest struct {
-	h   [8]uint32
-	x   [64]byte
-	nx  int
-	len uint64
+	h     [8]uint32
+	x     [64]byte
+	nx    int
+	len   uint64
+	is224 bool
 }
 
 func (d *sha256AVX2Digest) Reset() {
-	d.h = [8]uint32{
-		0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-		0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+	if d.is224 {
+		d.h = sha224IV
+	} else {
+		d.h = sha256IV
 	}
 	d.nx = 0
 	d.len = 0
 }
 
-func (d *sha256AVX2Digest) Size() int      { return 32 }
+func (d *sha256AVX2Digest) Size() int {
+	if d.is224 {
+		return 28
+	}
+	return 32
+}
 func (d *sha256AVX2Digest) BlockSize() int { return 64 }
 
 func (d *sha256AVX2Digest) Write(p []byte) (int, error) {
@@ -137,5 +210,9 @@ func (d *sha256AVX2Digest) Sum(in []byte) []byte {
 	for i, v := range d0.h {
 		binary.BigEndian.PutUint32(out[i*4:], v)
 	}
-	return append(in, out[:]...)
+	size := 32
+	if d.is224 {
+		size = 28
+	}
+	return append(in, out[:size]...)
 }
