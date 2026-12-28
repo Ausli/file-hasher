@@ -1,0 +1,138 @@
+//go:build amd64 && !purego
+
+package main
+
+import (
+	"encoding/binary"
+	"hash"
+	"sync"
+)
+
+//go:noescape
+func cpuid(eax, ecx uint32) (a, b, c, d uint32)
+
+//go:noescape
+func xgetbv() (eax, edx uint32)
+
+//go:noescape
+func sha256BlockAVX2(state *[8]uint32, data []byte)
+
+var (
+	cpuFeatOnce  sync.Once
+	hasAVX2BMI2  bool
+	hasSHA256Ext bool
+)
+
+func detectCPUFeatures() {
+	maxLeaf, _, _, _ := cpuid(0, 0)
+	if maxLeaf < 7 {
+		return
+	}
+	_, _, c1, _ := cpuid(1, 0)
+	const osxsave, avx = 1 << 27, 1 << 28
+	if c1&osxsave == 0 || c1&avx == 0 {
+		return
+	}
+	if xcr0, _ := xgetbv(); xcr0&0x6 != 0x6 { // XMM + YMM 状态
+		return
+	}
+	_, b7, _, _ := cpuid(7, 0)
+	const avx2, bmi1, bmi2, sha = 1 << 5, 1 << 3, 1 << 8, 1 << 29
+	hasAVX2BMI2 = b7&avx2 != 0 && b7&bmi1 != 0 && b7&bmi2 != 0
+	hasSHA256Ext = b7&sha != 0
+}
+
+// cpuHasAVX2BMI2 报告 CPU + 操作系统是否支持 AVX2 + BMI1 + BMI2（不关心 SHA-NI）。
+func cpuHasAVX2BMI2() bool {
+	cpuFeatOnce.Do(detectCPUFeatures)
+	return hasAVX2BMI2
+}
+
+// detectSHA256AVX2 判断是否可以用自研的 AVX2 压缩函数：
+// 需要 AVX2 + BMI1 + BMI2、操作系统保存了 YMM 状态，并且没有 SHA-NI
+// （有 SHA-NI 时 Go 标准库的 SHA-NI 汇编更快，交给它）。
+func detectSHA256AVX2() bool {
+	cpuFeatOnce.Do(detectCPUFeatures)
+	return hasAVX2BMI2 && !hasSHA256Ext
+}
+
+// sha256NativeAvailable 报告 SHA256 是否走自研 AVX2 汇编（供 HASH_DEBUG 输出）。
+func sha256NativeAvailable() bool { return detectSHA256AVX2() }
+
+// newSHA256Native 返回自研 AVX2 的 SHA256 hash.Hash；CPU 不支持时返回 nil。
+func newSHA256Native() hash.Hash {
+	if !detectSHA256AVX2() {
+		return nil
+	}
+	d := new(sha256AVX2Digest)
+	d.Reset()
+	return d
+}
+
+// sha256AVX2Digest 是使用 sha256BlockAVX2 的 SHA256 状态（FIPS 180-4 填充）。
+type sha256AVX2Digest struct {
+	h   [8]uint32
+	x   [64]byte
+	nx  int
+	len uint64
+}
+
+func (d *sha256AVX2Digest) Reset() {
+	d.h = [8]uint32{
+		0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+		0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+	}
+	d.nx = 0
+	d.len = 0
+}
+
+func (d *sha256AVX2Digest) Size() int      { return 32 }
+func (d *sha256AVX2Digest) BlockSize() int { return 64 }
+
+func (d *sha256AVX2Digest) Write(p []byte) (int, error) {
+	nn := len(p)
+	d.len += uint64(nn)
+	if d.nx > 0 {
+		n := copy(d.x[d.nx:], p)
+		d.nx += n
+		if d.nx == 64 {
+			sha256BlockAVX2(&d.h, d.x[:])
+			d.nx = 0
+		}
+		p = p[n:]
+	}
+	if len(p) >= 64 {
+		n := len(p) &^ 63
+		sha256BlockAVX2(&d.h, p[:n])
+		p = p[n:]
+	}
+	if len(p) > 0 {
+		d.nx = copy(d.x[:], p)
+	}
+	return nn, nil
+}
+
+// Sum 不改动 d 本身（在副本上做填充），与标准库 hash.Hash 的约定一致。
+func (d *sha256AVX2Digest) Sum(in []byte) []byte {
+	d0 := *d
+	var tmp [128]byte
+	n := d0.nx
+	copy(tmp[:], d0.x[:n])
+	tmp[n] = 0x80
+	padLen := 64
+	if n >= 56 {
+		padLen = 128
+	}
+	binary.BigEndian.PutUint64(tmp[padLen-8:], d0.len<<3)
+	if padLen == 128 {
+		sha256BlockAVX2(&d0.h, tmp[:64])
+		sha256BlockAVX2(&d0.h, tmp[64:])
+	} else {
+		sha256BlockAVX2(&d0.h, tmp[:64])
+	}
+	var out [32]byte
+	for i, v := range d0.h {
+		binary.BigEndian.PutUint32(out[i*4:], v)
+	}
+	return append(in, out[:]...)
+}

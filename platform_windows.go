@@ -374,6 +374,11 @@ func cString(p uintptr) string {
 
 // newStateFactory 返回创建哈希状态的函数；环境变量 HASH_ENGINE=go/openssl 可强制指定引擎（测试用），
 // HASH_DEBUG=1 会在 stderr 打印实际使用的引擎和 DLL 路径。
+//
+// 自动模式（HASH_ENGINE 未设置）：
+//   - 找到 OpenSSL：MD5/SHA1/SHA384/SHA512 用 OpenSSL；SHA256 在无 SHA-NI 但有 AVX2+BMI2 的 CPU 上
+//     用自研 AVX2 汇编（实测与 OpenSSL 持平或略快），有 SHA-NI 时仍用 OpenSSL（硬件指令更快）。
+//   - 没找到 OpenSSL：走 Go 标准库 + 自研 AVX2 SHA256。
 func newStateFactory() func(string) (hashState, error) {
 	pref := strings.ToLower(strings.TrimSpace(os.Getenv("HASH_ENGINE")))
 	debug := strings.TrimSpace(os.Getenv("HASH_DEBUG")) != ""
@@ -381,6 +386,22 @@ func newStateFactory() func(string) (hashState, error) {
 		if eng := loadOpenSSL(); eng != nil {
 			if debug {
 				fmt.Fprintf(os.Stderr, "[engine] %s (%s)\n", eng.version, eng.path)
+			}
+			if pref == "openssl" {
+				return eng.New
+			}
+			if sha256NativeAvailable() {
+				if debug {
+					fmt.Fprintln(os.Stderr, "[engine] SHA256 使用自研 AVX2 汇编，其余算法使用 OpenSSL")
+				}
+				return func(name string) (hashState, error) {
+					if name == "SHA256" {
+						if h := newSHA256Native(); h != nil {
+							return &stdState{h}, nil
+						}
+					}
+					return eng.New(name)
+				}
 			}
 			return eng.New
 		}
@@ -391,9 +412,13 @@ func newStateFactory() func(string) (hashState, error) {
 		}
 	}
 	if debug {
-		fmt.Fprintln(os.Stderr, "[engine] Go 标准库")
+		if sha256NativeAvailable() {
+			fmt.Fprintln(os.Stderr, "[engine] Go 标准库 + 自研 AVX2 SHA256 汇编")
+		} else {
+			fmt.Fprintln(os.Stderr, "[engine] Go 标准库")
+		}
 	}
-	return newStdState
+	return newNativeState
 }
 
 // ---------------------------------------------------------------- 右键菜单安装（当前用户，无需管理员）
