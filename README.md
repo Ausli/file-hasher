@@ -68,6 +68,9 @@ CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o file-hasher .
 ```powershell
 # PowerShell
 $env:CGO_ENABLED = "0"; go build -trimpath -ldflags "-s -w" -o file-hasher.exe .
+
+# 可选：图形窗口版（windowsgui 子系统；放到 FileHasher.exe 同目录后，右键菜单自动改用它）
+$env:CGO_ENABLED = "0"; go build -trimpath -ldflags "-s -w -H=windowsgui" -o FileHasher-GUI.exe ./gui
 ```
 
 ## 用法
@@ -157,6 +160,7 @@ file-hasher.exe -uninstall-menu
 ```
 
 - 重复执行 `-install-menu` 会用新模式**覆盖**之前的配置（例如先装了「常规」，再执行 `-install-menu all` 就切换为「全部」）
+- 同目录下存在 `FileHasher-GUI.exe`（图形窗口版）时，菜单项指向它（自绘窗口、可复制、不经控制台）；否则用 `conhost.exe` 托管控制台版（绕过 Windows Terminal 冷启动）
 - 命令行里的 `-a` 始终优先于菜单配置：`file-hasher.exe 文件 -a SHA256` 只算 SHA256
 - 注册表命令里记录的是当前 exe 的完整路径，移动 exe 后重新执行一次 `-install-menu` 即可
 

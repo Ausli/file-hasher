@@ -254,7 +254,16 @@ func InstallMenu(mode string) (string, error) {
 	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = resolved
 	}
-	cmd := fmt.Sprintf(`"%s" -FilePath "%%1"%s`, exe, extra)
+	// 同目录有 GUI 版（FileHasher-GUI.exe）就用它：自绘窗口、可复制、不经控制台；
+	// 否则退回 console 版并用 conhost.exe 显式托管（绕过「默认终端」委托的
+	// Windows Terminal 冷启动约 1 秒）。
+	cmd := ""
+	guiExe := filepath.Join(filepath.Dir(exe), "FileHasher-GUI.exe")
+	if st, statErr := os.Stat(guiExe); statErr == nil && !st.IsDir() {
+		cmd = fmt.Sprintf(`"%s" -FilePath "%%1"%s`, guiExe, extra)
+	} else {
+		cmd = fmt.Sprintf(`conhost.exe "%s" -FilePath "%%1"%s`, exe, extra)
+	}
 
 	if err := regSetString(menuVerbPath, "MUIVerb", label); err != nil {
 		return "", err
