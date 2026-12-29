@@ -20,6 +20,10 @@
   </picture>
 </p>
 
+<p align="center">
+  <sub>Follows your system light/dark theme · screenshot switches with GitHub appearance</sub>
+</p>
+
 ---
 
 Download a file, copy the checksum from the page, run the tool — no command assembling, no eyeballing hex digits.
