@@ -1,8 +1,12 @@
 //go:build amd64 && !purego
 
-// SHA-512 AVX2 压缩函数（x86-64），翻译自 OpenSSL 的 sha512_block_data_order_avx2。
+// SHA-512 AVX2 压缩函数（x86-64），翻译自 OpenSSL 4.1.1 的 sha512_block_data_order_avx2。
 //
-// 来源：OpenSSL crypto/sha/asm/sha512-x86_64.pl 生成的 x86_64 汇编
+// 来源：OpenSSL 4.1.1（tag openssl-4.1.1，commit e6d19b7ea82019f3b12f1dc6c291e4d7bda36e39）
+//   crypto/sha/asm/sha512-x86_64.pl（flavour linux64，CC 指向支持 AVX2 的 GNU binutils）
+//   生成的 sha512-x86_64.s 的 AVX2 段：
+//     perl crypto/sha/asm/sha512-x86_64.pl linux64 sha512-x86_64.s
+//   生成文件 SHA-256：fc752999aacf8000a993b66e5afcd11c4b9df4325a29397b8160e08876a9cd20
 //   Copyright 2005-2026 The OpenSSL Project Authors. All Rights Reserved.
 //   原作者 Andy Polyakov（@dot-asm）
 //   Licensed under the Apache License 2.0（见仓库根目录 NOTICE 与 APACHE-LICENSE-2.0.txt）。
@@ -19,11 +23,15 @@
 //     （Go ABI0 无 callee-saved 寄存器，栈帧固定）；
 //   - vmovdqa 改为 vmovdqu（避免对栈帧对齐的假设，性能相同）；
 //   - cmoveq %rsp,%r12 改为先从栈槽把虚拟 S 地址放进 R13 再 cmov（保持标志位）；
+//   - 去掉入口的 vzeroupper（函数体内全部为 VEX 编码，出口仍保留 vzeroupper）；
+//     入口的 subq $-128,%rsi 写作 leaq 128(%rsi),%rsi（语义相同，更易读）；
 //   - 固定 Go 栈帧 $1408 超过 nosplit 上限，因此不加 NOSPLIT，由 Go 自动插入
 //     栈增长检查（汇编函数仍被 Go 异步抢占排除）；
 //   - 入口按 Go 调用约定读取 state/data 参数，入口处预存 ctx/inp/end 与窗口下界；
 //     并将 data_len 向下取整到 128 字节倍数（不足 128 字节直接返回，不读输入、不改 state），
-//     避免误传空/非对齐长度时越界读取。
+//     避免误传空/非对齐长度时越界读取；
+//   - 移位量/掩码立即数沿用 OpenSSL 原文的十进制写法，便于与上游生成文件逐指令对照；
+//     关键循环处加了分段注释。
 
 #include "textflag.h"
 #include "funcdata.h"
@@ -216,8 +224,7 @@ TEXT ·sha512BlockAVX2(SB), $1408-32
 	MOVQ R10, 40(SP) // 64 字节对齐的虚拟窗口基址 S
 	LEAQ -1152(R10), R11
 	MOVQ R11, 32(SP) // 窗口下界（原最低 rsp = S-1152）
-	VZEROUPPER 
-	SUBQ $-128, SI
+	LEAQ 128(SI), SI // 原 subq $-128,%rsi
 	MOVQ 0(DI), AX
 	MOVQ SI, R12
 	MOVQ 8(DI), BX
@@ -231,6 +238,8 @@ TEXT ·sha512BlockAVX2(SB), $1408-32
 	MOVQ 48(DI), R10
 	MOVQ 56(DI), R11
 	JMP ossl_loop_avx2
+// 外层循环（OpenSSL .Loop_avx2）：每次处理 1~2 个 128 字节块。
+// YMM 低 128 位载入第一块、高 128 位载入第二块；只剩 1 块时 R12 指向 S 虚拟缓冲区，只计算低 lane。
 ossl_loop_avx2:
 	MOVQ 40(SP), R13
 	VMOVDQU -128(SI), X0
@@ -283,6 +292,8 @@ ossl_loop_avx2:
 	MOVQ SI, 24(SP)
 	LEAQ -128(R13), SI
 	JMP ossl_avx2_00_47
+// 块 A 的前 64 轮（OpenSSL .Lavx2_00_47）：每次迭代 16 轮，由 K512 表末尾的零字节决定执行 4 次；
+// 每次 16 轮窗口指针下移 256 字节（第 8 轮前后各下移 128 字节）。
 ossl_avx2_00_47:
 	LEAQ -128(SI), SI
 	VPALIGNR $8, Y0, Y1, Y8
@@ -577,6 +588,7 @@ ossl_avx2_00_47:
 	LEAQ 0(AX)(R15*1), AX
 	MOVQ R9, R12
 	VMOVDQU Y10, 96(SI)
+	// 第 8 轮结束：窗口指针下移 128 字节
 	LEAQ -128(SI), SI
 	VPALIGNR $8, Y4, Y5, Y8
 	ADDQ 256(SI), R11
@@ -871,6 +883,7 @@ ossl_avx2_00_47:
 	MOVQ R9, R12
 	VMOVDQU Y10, 96(SI)
 	LEAQ 256(BP), BP
+	// 16 轮结束：K512 表走到末尾掩码（byte == 0）则结束 64 轮循环
 	CMPB -121(BP), $0
 	JNE ossl_avx2_00_47
 	ADDQ 128(SI), R11
@@ -1277,6 +1290,7 @@ ossl_avx2_00_47:
 	MOVQ R10, 48(DI)
 	MOVQ R11, 56(DI)
 	MOVQ 24(SP), SI
+	// SI = inp+128，16(SP) = end：相等说明只有单块（S 虚拟缓冲区），直接退出
 	CMPQ SI, 16(SP)
 	JE ossl_done_avx2
 	XORQ R14, R14
@@ -1284,6 +1298,7 @@ ossl_avx2_00_47:
 	XORQ CX, DI
 	MOVQ R9, R12
 	JMP ossl_lower_avx2
+// 块 B 的最后 16 轮（OpenSSL .Lower_avx2）：每次迭代 4 轮，窗口指针每次下移 128 字节，共 4 次
 ossl_lower_avx2:
 	ADDQ 16(BP), R11
 	ANDQ R8, R12
@@ -1503,6 +1518,7 @@ ossl_lower_avx2:
 	MOVQ R9, 40(DI)
 	MOVQ R10, 48(DI)
 	MOVQ R11, 56(DI)
+	// 若还有下一对块（SI <= end），回到外层循环
 	JBE ossl_loop_avx2
 
 ossl_done_avx2:

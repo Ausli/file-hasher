@@ -5,9 +5,11 @@ package hashing
 // 汇编层对抗性安全测试（针对翻译自 OpenSSL 的 sha256_openssl_avx2_amd64.s /
 // sha512_openssl_avx2_amd64.s）：
 //
-//  1. 静态审计：指令白名单、栈帧偏移边界、只读常量表、无 CALL / 间接跳转 / 写 SP / 写 FP /
-//     写全局、内存写入基址白名单、窗口指针只能按白名单方式修改、RET 前有 VZEROUPPER；
-//     并用变异测试确认审计本身不是空转；
+//  1. 静态审计：指令白名单、栈帧偏移边界（按偏移 + 访问宽度检查）、只读常量表、
+//     无 CALL / 间接跳转 / 写 SP / 写 FP / 写全局、内存基址白名单、窗口指针只能按白名单方式修改、
+//     RET 前有 VZEROUPPER；并用变异测试确认审计本身不是空转。
+//     审计边界：窗口指针（SI/R12/R13）与 K 表指针（BP）的动态取值范围不做静态推导，
+//     由循环逻辑与保护页 / 栈帧哨兵 / 差分等运行测试覆盖；
 //  2. 保护页：数据尾部剩余字节落在保护页内（非块整数倍长度）时不得触碰；
 //     输入指针落在保护页起点且长度不足一块时不得解引用；state 贴保护页且非对齐；
 //  3. 调用方栈帧哨兵；深递归强制触发栈增长（SHA512 压缩函数非 NOSPLIT）后调用；
@@ -44,7 +46,7 @@ type asmAuditSpec struct {
 	nosplit    bool           // TEXT 是否要求 NOSPLIT
 	globals    map[string]int // 允许的 GLOBL 名字 → 字节数（必须全部 RODATA|NOPTR）
 	mnemonics  map[string]bool
-	baseRanges map[string][2]int // 内存操作数基址 → 允许的偏移区间 [lo, hi)
+	baseRanges map[string][2]int // 内存操作数基址 → 允许的访问区间 [lo, hi)（偏移 + 访问宽度；LEAQ 只查偏移）
 	siWrites   map[string]bool   // 允许修改 SI 的指令（助记符 + 操作数，去掉目标寄存器）
 	bpWrites   map[string]bool   // 允许修改 BP 的指令
 	allowLEAQ  map[string]bool   // 允许出现在汇编里的 LEAQ 完整指令（除纯算术三操作数 LEAQ 外）
@@ -64,7 +66,7 @@ func sha256AuditSpec() asmAuditSpec {
 		symbol:    "·sha256BlockAVX2",
 		frameSize: 640,
 		argSize:   32,
-		nosplit:   true,
+		nosplit:   false, // 与 sha512 一致：不占 nosplit 栈预算，由 Go 插入栈增长检查
 		globals:   map[string]int{"·sha256OsslK256": 608},
 		mnemonics: setOf(
 			"ADDL", "ADDQ", "ANDL", "ANDNL", "ANDQ", "CMOVQEQ", "CMPB", "CMPQ",
@@ -74,14 +76,14 @@ func sha256AuditSpec() asmAuditSpec {
 			"VPSLLD", "VPSRLD", "VPSRLQ", "VPXOR", "VZEROUPPER",
 		),
 		baseRanges: map[string][2]int{
-			"SP":  {0, 640},
-			"DI":  {0, 32},
-			"SI":  {-64, 513},
-			"BP":  {0, 97},
-			"R12": {0, 49}, // 块 B 输入指针（最多 4 × 16 字节）
+			"SP":  {0, 640},   // 栈槽 576..623 与窗口 [64,576) 都在 640 内
+			"DI":  {0, 32},    // state *[8]uint32
+			"SI":  {-64, 520}, // 窗口指针（最大 512(SI)+8 = 520）
+			"BP":  {0, 128},   // K256 表指针（最大 96(BP)+32 = 128；表长 608 由循环条件约束）
+			"R12": {0, 64},    // 第二块输入指针（最多 4 × 16 字节）
 		},
 		siWrites: setOf(
-			"MOVQ data_base+8(FP)", "SUBQ $-64", "LEAQ 512(SP)",
+			"MOVQ data_base+8(FP)", "LEAQ 64(SI)", "LEAQ 512(SP)",
 			"LEAQ -64(SI)", "MOVQ 616(SP)", "LEAQ 128(SI)",
 		),
 		bpWrites: setOf(
@@ -90,7 +92,7 @@ func sha256AuditSpec() asmAuditSpec {
 		),
 		allowLEAQ: setOf(
 			"LEAQ 64(SP), R10", "LEAQ 512(SP), R13", "LEAQ 512(SP), SI",
-			"LEAQ ·sha256OsslK256(SB), BP", "LEAQ -64(SI), SI", "LEAQ 128(BP), BP",
+			"LEAQ ·sha256OsslK256(SB), BP", "LEAQ 64(SI), SI", "LEAQ -64(SI), SI", "LEAQ 128(BP), BP",
 			"LEAQ 448(SI), BP", "LEAQ -64(BP), BP", "LEAQ 128(SI), SI", "LEAQ 512(SP), BP",
 		),
 	}
@@ -112,15 +114,15 @@ func sha512AuditSpec() asmAuditSpec {
 			"VPSLLQ", "VPSRLQ", "VPXOR", "VZEROUPPER",
 		),
 		baseRanges: map[string][2]int{
-			"SP":  {0, 1408},
-			"DI":  {0, 64},
-			"SI":  {-128, 361},
-			"R13": {-128, 97},
-			"BP":  {-128, 1153},
-			"R12": {0, 113}, // 块 B 输入指针（最多 8 × 16 字节）
+			"SP":  {0, 1408},    // 栈槽 0..47 与窗口 [64,1408) 都在 1408 内
+			"DI":  {0, 64},      // state *[8]uint64
+			"SI":  {-128, 368},  // 窗口指针（最大 360(SI)+8 = 368）
+			"R13": {-128, 128},  // 虚拟窗口基址 S（最大 96(R13)+32 = 128）
+			"BP":  {-128, 1184}, // K512 表指针（最大 1152(BP)+32 = 1184；表长 1312 由循环条件约束）
+			"R12": {0, 128},     // 第二块输入指针（最多 8 × 16 字节）
 		},
 		siWrites: setOf(
-			"MOVQ data_base+8(FP)", "SUBQ $-128", "LEAQ -128(R13)",
+			"MOVQ data_base+8(FP)", "LEAQ 128(SI)", "LEAQ -128(R13)",
 			"LEAQ -128(SI)", "MOVQ 24(SP)", "LEAQ 256(SI)",
 		),
 		bpWrites: setOf(
@@ -131,7 +133,7 @@ func sha512AuditSpec() asmAuditSpec {
 		// （LEAQ 0(base)(index*1), dst），单独在审计里识别。
 		allowLEAQ: setOf(
 			"LEAQ 1216(SP), R10", "LEAQ -1152(R10), R11", "LEAQ ·sha512OsslK512+128(SB), BP",
-			"LEAQ -128(R13), SI", "LEAQ -128(SI), SI", "LEAQ 256(BP), BP",
+			"LEAQ 128(SI), SI", "LEAQ -128(R13), SI", "LEAQ -128(SI), SI", "LEAQ 256(BP), BP",
 			"LEAQ 1152(SI), BP", "LEAQ -128(BP), BP", "LEAQ 256(SI), SI",
 		),
 	}
@@ -192,8 +194,9 @@ func TestASMStaticAuditCatchesTampering(t *testing.T) {
 		{"去掉 VZEROUPPER 收尾", "\tVZEROUPPER\n\tRET", "\tRET"},
 		{"写 SP", "\tMOVQ DI, 576(SP)", "\tADDQ $64, SP"},
 		{"栈帧越界", "\tMOVQ DI, 576(SP)", "\tMOVQ DI, 900(SP)"},
+		{"栈帧内越界宽度", "\tMOVQ DI, 576(SP)", "\tMOVQ DI, 636(SP)"},
 		{"改用对齐向量访存", "\tVMOVDQU ·sha256OsslK256+544(SB), Y8", "\tVMOVDQA ·sha256OsslK256+544(SB), Y8"},
-		{"任意改动窗口指针", "\tLEAQ -64(SI), SI", "\tADDQ $64, SI"},
+		{"任意改动窗口指针", "\tLEAQ -64(SI), SI", "\tLEAQ -32(SI), SI"},
 		{"新增未审计指令", "\tVZEROUPPER\n\tRET", "\tCPUID\n\tVZEROUPPER\n\tRET"},
 	}
 	for _, m := range mutations {
@@ -372,6 +375,35 @@ func auditAsmSource(spec asmAuditSpec, src string) []string {
 		}
 	}
 
+	// memAccessWidth 估算指令中内存操作数的访问宽度（字节）。
+	// 向量指令按涉及的向量寄存器宽度判定（Y 开头 32、X 开头 16；VINSERTI128 的内存源固定 16），
+	// 标量指令按助记符后缀判定（CMPB=1、L 结尾=4、Q 结尾=8）。
+	memAccessWidth := func(in insn) int {
+		if strings.HasPrefix(in.mn, "V") {
+			if in.mn == "VINSERTI128" {
+				return 16
+			}
+			for _, op := range in.ops {
+				if strings.HasPrefix(op, "Y") {
+					return 32
+				}
+				if strings.HasPrefix(op, "X") {
+					return 16
+				}
+			}
+			return 0
+		}
+		switch {
+		case in.mn == "CMPB":
+			return 1
+		case strings.HasSuffix(in.mn, "L"):
+			return 4
+		case strings.HasSuffix(in.mn, "Q"):
+			return 8
+		}
+		return 0
+	}
+
 	// 逐指令检查
 	retCount := 0
 	for idx, in := range insns {
@@ -481,8 +513,20 @@ func auditAsmSource(spec asmAuditSpec, src string) []string {
 			if m[1] != "" {
 				off, _ = strconv.Atoi(m[1])
 			}
-			if off < rng[0] || off >= rng[1] {
-				add("第 %d 行 %s 偏移 %d 超出审计范围 [%d,%d): %s", in.lineNo, base, off, rng[0], rng[1], in.full)
+			if in.mn == "LEAQ" {
+				// LEAQ 只算地址不访存：只检查偏移落在范围内，不计访问宽度。
+				if off < rng[0] || off >= rng[1] {
+					add("第 %d 行 %s 偏移 %d 超出审计范围 [%d,%d): %s", in.lineNo, base, off, rng[0], rng[1], in.full)
+				}
+				continue
+			}
+			w := memAccessWidth(in)
+			if w == 0 {
+				add("第 %d 行 %s 无法推断内存访问宽度: %s", in.lineNo, base, in.full)
+				continue
+			}
+			if off < rng[0] || off+w > rng[1] {
+				add("第 %d 行 %s 访问区间 [%d,%d) 超出审计范围 [%d,%d): %s", in.lineNo, base, off, off+w, rng[0], rng[1], in.full)
 			}
 		}
 	}
