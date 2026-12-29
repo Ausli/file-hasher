@@ -14,7 +14,10 @@
 </p>
 
 <p align="center">
-  <img src="docs/gui.png" alt="Windows GUI: hello.txt with MD5 / SHA256 / SHA512, the SHA256 row matching the clipboard is highlighted" width="720">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/gui-dark.png">
+    <img src="docs/gui.png" alt="Windows GUI: hello.txt with MD5 / SHA256 / SHA512, the SHA256 row matching the clipboard is highlighted" width="720">
+  </picture>
 </p>
 
 ---

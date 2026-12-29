@@ -14,7 +14,10 @@
 </p>
 
 <p align="center">
-  <img src="docs/gui.png" alt="Windows 图形界面版截图：显示 hello.txt 的 MD5 / SHA256 / SHA512，其中与剪贴板一致的 SHA256 行高亮" width="720">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/gui-dark.png">
+    <img src="docs/gui.png" alt="Windows 图形界面版截图：显示 hello.txt 的 MD5 / SHA256 / SHA512，其中与剪贴板一致的 SHA256 行高亮" width="720">
+  </picture>
 </p>
 
 ---
