@@ -2,7 +2,7 @@
 /dist/
 /file-hasher
 /file-hasher.exe
-/FileHasher.exe
+/file-hasher-gui.exe
 
 # Go 测试 / 覆盖率产物
 *.test

@@ -1,6 +1,6 @@
 //go:build benchsha256 && amd64 && !purego
 
-// 代码由 sha256_avx2_gen.go 生成（基准变体），请勿手工修改；改生成器后运行 go run sha256_avx2_gen.go 重新生成。
+// 代码由 tools/genbench 生成（基准变体），请勿手工修改；改生成器后运行 go run ./tools/genbench 重新生成。
 
 #include "textflag.h"
 #include "funcdata.h"

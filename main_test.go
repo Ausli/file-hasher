@@ -24,7 +24,7 @@ const (
 )
 
 func TestNormalizeAlgorithms(t *testing.T) {
-	got, err := normalizeAlgorithms([]string{"md5, sha256;MD5、sha512"})
+	got, err := hashing.NormalizeAlgorithmList([]string{"md5, sha256;MD5、sha512"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,17 +32,17 @@ func TestNormalizeAlgorithms(t *testing.T) {
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("got %v, want %v", got, want)
 	}
-	if _, err := normalizeAlgorithms([]string{"sha999"}); err == nil {
+	if _, err := hashing.NormalizeAlgorithmList([]string{"sha999"}); err == nil {
 		t.Fatal("expected error for unsupported algorithm")
 	}
-	got, err = normalizeAlgorithms([]string{"sha224, sha384, sha512"})
+	got, err = hashing.NormalizeAlgorithmList([]string{"sha224, sha384, sha512"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Join(got, ",") != "SHA224,SHA384,SHA512" {
 		t.Fatalf("got %v", got)
 	}
-	if _, err := normalizeAlgorithms([]string{" , "}); err == nil {
+	if _, err := hashing.NormalizeAlgorithmList([]string{" , "}); err == nil {
 		t.Fatal("expected error for empty algorithm list")
 	}
 }

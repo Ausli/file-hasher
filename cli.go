@@ -9,9 +9,6 @@ import (
 	"github.com/Ausli/file-hasher/internal/hashing"
 )
 
-// defaultAlgorithms 是未指定 -a 时的默认算法。
-var defaultAlgorithms = []string{"MD5", "SHA256", "SHA512"}
-
 type options struct {
 	file          string
 	algorithms    []string
@@ -22,30 +19,6 @@ type options struct {
 	menuMode      string
 	chunkBytes    int
 	help          bool
-}
-
-func normalizeAlgorithms(raw []string) ([]string, error) {
-	seen := make(map[string]bool)
-	var out []string
-	isSep := func(r rune) bool {
-		return r == ',' || r == ';' || r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '，' || r == '；' || r == '、'
-	}
-	for _, item := range raw {
-		for _, part := range strings.FieldsFunc(item, isSep) {
-			name := strings.ToUpper(part)
-			if !hashing.IsSupported(name) {
-				return nil, fmt.Errorf("不支持的算法: %s（可选: %s）", part, strings.Join(hashing.Algorithms(), "、"))
-			}
-			if !seen[name] {
-				seen[name] = true
-				out = append(out, name)
-			}
-		}
-	}
-	if len(out) == 0 {
-		return nil, errors.New("未指定任何哈希算法")
-	}
-	return out, nil
 }
 
 func parseArgs(args []string) (*options, error) {
@@ -164,13 +137,13 @@ func parseArgs(args []string) (*options, error) {
 		}
 	}
 	if len(rawAlgs) > 0 {
-		algs, err := normalizeAlgorithms(rawAlgs)
+		algs, err := hashing.NormalizeAlgorithmList(rawAlgs)
 		if err != nil {
 			return nil, err
 		}
 		opts.algorithms = algs
 	} else {
-		opts.algorithms = append([]string(nil), defaultAlgorithms...) // 默认：MD5 + SHA256 + SHA512
+		opts.algorithms = hashing.DefaultAlgorithms() // 默认：MD5 + SHA256 + SHA512
 	}
 	if opts.file == "" && !opts.help && !opts.installMenu && !opts.uninstallMenu {
 		return nil, errors.New("缺少文件路径")
@@ -205,7 +178,7 @@ func printHelp() {
   file-hasher "D:\downloads\setup.exe" -a SHA256 -nopause
   file-hasher -install-menu            # 右键菜单设为「常规」
   file-hasher -install-menu all        # 改为「全部」（覆盖之前的配置）`,
-		strings.Join(defaultAlgorithms, "、"),
+		strings.Join(hashing.DefaultAlgorithms(), "、"),
 		strings.Join(hashing.Algorithms(), "、"),
 		strings.Join(hashing.Algorithms(), ","))
 }

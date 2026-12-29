@@ -116,6 +116,12 @@ jobs:
       - name: go test
         run: go test ./... -v
 
+      - name: 基准变体汇编与生成器一致
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          go run ./tools/genbench
+          git diff --exit-code internal/hashing/sha256_avx2_bench_amd64.s
+
       - name: Build & smoke test
         shell: bash
         run: |

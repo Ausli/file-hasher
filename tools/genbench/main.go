@@ -1,10 +1,9 @@
-//go:build ignore
-
-// sha256_avx2_gen.go —— 生成 sha256_avx2_bench_amd64.s（仅基准标签编译的变体；生产实现见 sha256_openssl_avx2_amd64.s）。
+// tools/genbench/main.go —— 生成 internal/hashing/sha256_avx2_bench_amd64.s
+// （仅 benchsha256 标签编译的基准变体；生产实现见 internal/hashing/sha256_openssl_avx2_amd64.s）。
 //
-// 运行方式：
+// 在仓库根目录运行：
 //
-//	go run sha256_avx2_gen.go
+//	go run ./tools/genbench
 //
 // 生成的汇编实现 SHA-256 压缩函数（单文件单流，AVX2 + BMI1 + BMI2）：
 //   - 轮函数按 Intel《Fast SHA-256 Implementations on Intel Architecture Processors》
@@ -27,6 +26,8 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -462,7 +463,7 @@ func main() {
 	var bench bytes.Buffer
 	bench.WriteString(`//go:build benchsha256 && amd64 && !purego
 
-// 代码由 sha256_avx2_gen.go 生成（基准变体），请勿手工修改；改生成器后运行 go run sha256_avx2_gen.go 重新生成。
+// 代码由 tools/genbench 生成（基准变体），请勿手工修改；改生成器后运行 go run ./tools/genbench 重新生成。
 
 #include "textflag.h"
 #include "funcdata.h"
@@ -516,7 +517,13 @@ func main() {
 		fmt.Fprintln(os.Stderr, "generated output contains formatting errors")
 		os.Exit(1)
 	}
-	const outPath = "internal/hashing/sha256_avx2_bench_amd64.s"
+	// 以本文件位置定位仓库根目录（tools/genbench/main.go 的上两级），
+	// 这样在任意工作目录运行 go run <repo>/tools/genbench 都写到同一位置。
+	outPath := "internal/hashing/sha256_avx2_bench_amd64.s"
+	if _, thisFile, _, ok := runtime.Caller(0); ok {
+		repoRoot := filepath.Dir(filepath.Dir(filepath.Dir(thisFile)))
+		outPath = filepath.Join(repoRoot, "internal", "hashing", "sha256_avx2_bench_amd64.s")
+	}
 	if err := os.WriteFile(outPath, bench.Bytes(), 0o644); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

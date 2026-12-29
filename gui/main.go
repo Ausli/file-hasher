@@ -33,32 +33,6 @@ type options struct {
 	noClipboard bool
 }
 
-var defaultAlgorithms = []string{"MD5", "SHA256", "SHA512"}
-
-func normalizeAlgorithms(raw []string) ([]string, error) {
-	seen := make(map[string]bool)
-	var out []string
-	isSep := func(r rune) bool {
-		return r == ',' || r == ';' || r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '，' || r == '；' || r == '、'
-	}
-	for _, item := range raw {
-		for _, part := range strings.FieldsFunc(item, isSep) {
-			name := strings.ToUpper(part)
-			if !hashing.IsSupported(name) {
-				return nil, fmt.Errorf("不支持的算法: %s（可选: %s）", part, strings.Join(hashing.Algorithms(), "、"))
-			}
-			if !seen[name] {
-				seen[name] = true
-				out = append(out, name)
-			}
-		}
-	}
-	if len(out) == 0 {
-		return nil, errors.New("未指定任何哈希算法")
-	}
-	return out, nil
-}
-
 // parseArgs 解析与命令行版兼容的参数（右键菜单传 -FilePath "%1"，all 模式还带 -a ...）。
 // 未知的 - 开头参数（如 -nopause、-b）忽略，避免命令行选项让 GUI 启动失败。
 func parseArgs(args []string) (*options, error) {
@@ -114,13 +88,13 @@ func parseArgs(args []string) (*options, error) {
 		return nil, errors.New("缺少文件路径")
 	}
 	if len(rawAlgs) > 0 {
-		algs, err := normalizeAlgorithms(rawAlgs)
+		algs, err := hashing.NormalizeAlgorithmList(rawAlgs)
 		if err != nil {
 			return nil, err
 		}
 		opts.algorithms = algs
 	} else {
-		opts.algorithms = append([]string(nil), defaultAlgorithms...)
+		opts.algorithms = hashing.DefaultAlgorithms()
 	}
 	return opts, nil
 }
@@ -217,7 +191,7 @@ func main() {
 	// Go 的 main goroutine 默认不绑定线程，消息循环可能被调度到别的线程上导致窗口无响应。
 	runtime.LockOSThread()
 
-		opts, err := parseArgs(os.Args[1:])
+	opts, err := parseArgs(os.Args[1:])
 	if err != nil {
 		showError("参数错误", err.Error())
 		return

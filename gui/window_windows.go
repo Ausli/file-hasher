@@ -33,57 +33,56 @@ var (
 )
 
 var (
-	procRegisterClassExW        = user32.NewProc("RegisterClassExW")
-	procCreateWindowExW         = user32.NewProc("CreateWindowExW")
-	procDefWindowProcW          = user32.NewProc("DefWindowProcW")
-	procShowWindow              = user32.NewProc("ShowWindow")
-	procUpdateWindow            = user32.NewProc("UpdateWindow")
-	procSetWindowPos            = user32.NewProc("SetWindowPos")
-	procGetWindowRect           = user32.NewProc("GetWindowRect")
-	procSendMessageW            = user32.NewProc("SendMessageW")
-	procPostMessageW            = user32.NewProc("PostMessageW")
-	procGetMessageW             = user32.NewProc("GetMessageW")
-	procTranslateMessage        = user32.NewProc("TranslateMessage")
-	procDispatchMessageW        = user32.NewProc("DispatchMessageW")
-	procPostQuitMessage         = user32.NewProc("PostQuitMessage")
-	procDestroyWindow           = user32.NewProc("DestroyWindow")
-	procLoadCursorW             = user32.NewProc("LoadCursorW")
-	procCreateIcon              = user32.NewProc("CreateIcon")
-	procSetCursor               = user32.NewProc("SetCursor")
-	procBeginPaint              = user32.NewProc("BeginPaint")
-	procEndPaint                = user32.NewProc("EndPaint")
-	procInvalidateRect          = user32.NewProc("InvalidateRect")
-	procGetClientRect           = user32.NewProc("GetClientRect")
-	procGetDC                   = user32.NewProc("GetDC")
-	procReleaseDC               = user32.NewProc("ReleaseDC")
-	procDrawTextW               = user32.NewProc("DrawTextW")
-	procFillRect                = user32.NewProc("FillRect")
-	procAdjustWindowRectEx      = user32.NewProc("AdjustWindowRectEx")
-	procSetTimer                = user32.NewProc("SetTimer")
-	procKillTimer               = user32.NewProc("KillTimer")
-	procTrackMouseEvent         = user32.NewProc("TrackMouseEvent")
+	procRegisterClassExW              = user32.NewProc("RegisterClassExW")
+	procCreateWindowExW               = user32.NewProc("CreateWindowExW")
+	procDefWindowProcW                = user32.NewProc("DefWindowProcW")
+	procShowWindow                    = user32.NewProc("ShowWindow")
+	procUpdateWindow                  = user32.NewProc("UpdateWindow")
+	procSetWindowPos                  = user32.NewProc("SetWindowPos")
+	procGetWindowRect                 = user32.NewProc("GetWindowRect")
+	procSendMessageW                  = user32.NewProc("SendMessageW")
+	procPostMessageW                  = user32.NewProc("PostMessageW")
+	procGetMessageW                   = user32.NewProc("GetMessageW")
+	procTranslateMessage              = user32.NewProc("TranslateMessage")
+	procDispatchMessageW              = user32.NewProc("DispatchMessageW")
+	procPostQuitMessage               = user32.NewProc("PostQuitMessage")
+	procDestroyWindow                 = user32.NewProc("DestroyWindow")
+	procLoadCursorW                   = user32.NewProc("LoadCursorW")
+	procCreateIcon                    = user32.NewProc("CreateIcon")
+	procSetCursor                     = user32.NewProc("SetCursor")
+	procBeginPaint                    = user32.NewProc("BeginPaint")
+	procEndPaint                      = user32.NewProc("EndPaint")
+	procInvalidateRect                = user32.NewProc("InvalidateRect")
+	procGetClientRect                 = user32.NewProc("GetClientRect")
+	procGetDC                         = user32.NewProc("GetDC")
+	procReleaseDC                     = user32.NewProc("ReleaseDC")
+	procDrawTextW                     = user32.NewProc("DrawTextW")
+	procFillRect                      = user32.NewProc("FillRect")
+	procAdjustWindowRectEx            = user32.NewProc("AdjustWindowRectEx")
+	procSetTimer                      = user32.NewProc("SetTimer")
+	procKillTimer                     = user32.NewProc("KillTimer")
+	procTrackMouseEvent               = user32.NewProc("TrackMouseEvent")
 	procSetProcessDpiAwarenessContext = user32.NewProc("SetProcessDpiAwarenessContext")
-	procGetDpiForSystem         = user32.NewProc("GetDpiForSystem")
-	procGetSystemMetrics        = user32.NewProc("GetSystemMetrics")
-	procMessageBoxW             = user32.NewProc("MessageBoxW")
-	procOpenClipboard           = user32.NewProc("OpenClipboard")
-	procEmptyClipboard          = user32.NewProc("EmptyClipboard")
-	procSetClipboardData        = user32.NewProc("SetClipboardData")
-	procCloseClipboard          = user32.NewProc("CloseClipboard")
+	procGetDpiForSystem               = user32.NewProc("GetDpiForSystem")
+	procGetSystemMetrics              = user32.NewProc("GetSystemMetrics")
+	procOpenClipboard                 = user32.NewProc("OpenClipboard")
+	procEmptyClipboard                = user32.NewProc("EmptyClipboard")
+	procSetClipboardData              = user32.NewProc("SetClipboardData")
+	procCloseClipboard                = user32.NewProc("CloseClipboard")
 
-	procCreateFontW           = gdi32.NewProc("CreateFontW")
-	procSelectObject          = gdi32.NewProc("SelectObject")
-	procDeleteObject          = gdi32.NewProc("DeleteObject")
-	procCreateSolidBrush      = gdi32.NewProc("CreateSolidBrush")
-	procSetBkMode             = gdi32.NewProc("SetBkMode")
-	procSetTextColor          = gdi32.NewProc("SetTextColor")
-	procRoundRect             = gdi32.NewProc("RoundRect")
-	procGetTextExtentPoint32W = gdi32.NewProc("GetTextExtentPoint32W")
-	procGetStockObject        = gdi32.NewProc("GetStockObject")
-	procCreateCompatibleDC    = gdi32.NewProc("CreateCompatibleDC")
+	procCreateFontW            = gdi32.NewProc("CreateFontW")
+	procSelectObject           = gdi32.NewProc("SelectObject")
+	procDeleteObject           = gdi32.NewProc("DeleteObject")
+	procCreateSolidBrush       = gdi32.NewProc("CreateSolidBrush")
+	procSetBkMode              = gdi32.NewProc("SetBkMode")
+	procSetTextColor           = gdi32.NewProc("SetTextColor")
+	procRoundRect              = gdi32.NewProc("RoundRect")
+	procGetTextExtentPoint32W  = gdi32.NewProc("GetTextExtentPoint32W")
+	procGetStockObject         = gdi32.NewProc("GetStockObject")
+	procCreateCompatibleDC     = gdi32.NewProc("CreateCompatibleDC")
 	procCreateCompatibleBitmap = gdi32.NewProc("CreateCompatibleBitmap")
-	procBitBlt                = gdi32.NewProc("BitBlt")
-	procDeleteDC              = gdi32.NewProc("DeleteDC")
+	procBitBlt                 = gdi32.NewProc("BitBlt")
+	procDeleteDC               = gdi32.NewProc("DeleteDC")
 
 	procDwmSetWindowAttribute = dwmapi.NewProc("DwmSetWindowAttribute")
 	procGetModuleHandleW      = kernel32.NewProc("GetModuleHandleW")
@@ -95,13 +94,13 @@ var (
 )
 
 const (
-	wmDestroy    = 0x0002
-	wmPaint      = 0x000F
-	wmEraseBkgnd = 0x0014
-	wmSetCursor  = 0x0020
-	wmSetIcon    = 0x0080
-	wmKeyDown    = 0x0100
-	wmTimer      = 0x0113
+	wmDestroy     = 0x0002
+	wmPaint       = 0x000F
+	wmEraseBkgnd  = 0x0014
+	wmSetCursor   = 0x0020
+	wmSetIcon     = 0x0080
+	wmKeyDown     = 0x0100
+	wmTimer       = 0x0113
 	wmMouseMove   = 0x0200
 	wmLButtonDown = 0x0201
 	wmMouseLeave  = 0x02A3
@@ -123,16 +122,16 @@ const (
 
 	vkEscape = 0x1B
 
-	dtLeft       = 0x0000
-	dtCenter     = 0x0001
-	dtVCenter    = 0x0004
-	dtWordBreak  = 0x0010
-	dtSingleLine = 0x0020
-	dtCalcRect   = 0x0400
-	dtNoPrefix   = 0x0800
+	dtLeft        = 0x0000
+	dtCenter      = 0x0001
+	dtVCenter     = 0x0004
+	dtWordBreak   = 0x0010
+	dtSingleLine  = 0x0020
+	dtCalcRect    = 0x0400
+	dtNoPrefix    = 0x0800
 	dtEndEllipsis = 0x8000
 
-	transparent = 1
+	transparent  = 1
 	nullPenStock = 8
 
 	fwNormal   = 400
@@ -151,7 +150,7 @@ const (
 
 	tmeLeave = 0x00000002
 
-	swpNoZOrder = 0x0004
+	swpNoZOrder   = 0x0004
 	swpNoActivate = 0x0010
 
 	smCxScreen = 0
@@ -214,7 +213,7 @@ type button struct {
 }
 
 type palette struct {
-	bg, fg, muted, accent uint32
+	bg, fg, muted, accent  uint32
 	btnBg, btnHover, btnFg uint32
 	divider, okFg, matchBg uint32
 }
@@ -279,12 +278,6 @@ func systemUsesDarkTheme() bool {
 		return v == 0
 	}
 	return false
-}
-
-func messageBox(title, text string) {
-	t, _ := syscall.UTF16PtrFromString(title)
-	m, _ := syscall.UTF16PtrFromString(text)
-	procMessageBoxW.Call(0, uintptr(unsafe.Pointer(m)), uintptr(unsafe.Pointer(t)), 0x10)
 }
 
 // ---------------------------------------------------------------- 字体与测量
@@ -393,10 +386,10 @@ func layout(clientW int32, hdc uintptr) {
 		// 计算中：算法名 + 「计算中…」占位，无复制按钮
 		for range gData.algos {
 			gRects.labels = append(gRects.labels, rect{pad, y, right, y + labelH})
-			y += labelH + int32(4 * s)
+			y += labelH + int32(4*s)
 			gValueLines = append(gValueLines, []string{"计算中…"})
 			gRects.values = append(gRects.values, rect{pad, y, right, y + lineH})
-			y += lineH + int32(16 * s)
+			y += lineH + int32(16*s)
 		}
 		gRects.clip = rect{pad, y, right, y + int32(20*s)}
 		y += int32(24 * s)
@@ -409,13 +402,13 @@ func layout(clientW int32, hdc uintptr) {
 				id:    i,
 				label: "复制",
 			})
-			y += labelH + int32(4 * s)
+			y += labelH + int32(4*s)
 			// 哈希值（按宽度折行）
 			lines := wrapString(r.value, charsPerLine)
 			gValueLines = append(gValueLines, lines)
 			valH := int32(len(lines)) * lineH
 			gRects.values = append(gRects.values, rect{pad, y, right, y + valH})
-			y += valH + int32(16 * s)
+			y += valH + int32(16*s)
 		}
 
 		if gData.clipNote != "" {
@@ -437,7 +430,7 @@ func layout(clientW int32, hdc uintptr) {
 		button{rc: gRects.copyAll, id: -1, label: "复制全部"},
 		button{rc: gRects.close, id: -2, label: "关闭"},
 	)
-	y += bh + int32(22 * s)
+	y += bh + int32(22*s)
 	gClientH = y
 }
 
@@ -450,7 +443,7 @@ func layoutError(hdc uintptr, pad, right int32, s float64) {
 	rc := rect{pad, y, right, y + int32(40*s)}
 	measureTextRect(hdc, gFonts.ui, gData.errMsg, &rc)
 	gRects.errRect = rc
-	y = rc.B + int32(20 * s)
+	y = rc.B + int32(20*s)
 
 	gButtons = gButtons[:0]
 	gRects.labels = gRects.labels[:0]
@@ -463,7 +456,7 @@ func layoutError(hdc uintptr, pad, right int32, s float64) {
 	closeW := int32(72 * s)
 	gRects.close = rect{right - closeW, y, right, y + bh}
 	gButtons = append(gButtons, button{rc: gRects.close, id: -2, label: "关闭"})
-	y += bh + int32(22 * s)
+	y += bh + int32(22*s)
 	gClientH = y
 }
 

@@ -69,7 +69,7 @@ func iconFromICO(data []byte, size int) uintptr {
 		1,          // fIcon
 		0x00030000, // dwVer
 		0, 0,       // cx, cy：PNG 数据传 0 使用原尺寸
-		0,          // LR_DEFAULTCOLOR
+		0, // LR_DEFAULTCOLOR
 	)
 	return h
 }

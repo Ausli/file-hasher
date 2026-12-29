@@ -12,6 +12,7 @@ import (
 	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/sha512"
+	"errors"
 	"fmt"
 	"hash"
 	"strings"
@@ -51,6 +52,43 @@ func Algorithms() []string {
 	return out
 }
 
+// defaultAlgorithms 是未指定 -a 时的默认算法（按展示顺序：MD5 + SHA256 + SHA512）。
+var defaultAlgorithms = []string{"MD5", "SHA256", "SHA512"}
+
+// DefaultAlgorithms 返回未指定 -a 时的默认算法列表（副本，调用方可安全修改）。
+func DefaultAlgorithms() []string { return append([]string(nil), defaultAlgorithms...) }
+
+// NormalizeAlgorithmList 归一化命令行 / GUI 传入的算法列表参数：每个元素可包含多个算法名
+// （以逗号、分号、空白或中文标点分隔），返回大写规范名（去重、保持首次出现顺序）。
+// 未指定任何算法或含未知算法时返回错误。命令行与图形界面共用这一份逻辑。
+func NormalizeAlgorithmList(raw []string) ([]string, error) {
+	seen := make(map[string]bool)
+	var out []string
+	isSep := func(r rune) bool {
+		switch r {
+		case ',', ';', ' ', '\t', '\n', '\r', '，', '；', '、':
+			return true
+		}
+		return false
+	}
+	for _, item := range raw {
+		for _, part := range strings.FieldsFunc(item, isSep) {
+			name := strings.ToUpper(part)
+			if !IsSupported(name) {
+				return nil, fmt.Errorf("不支持的算法: %s（可选: %s）", part, strings.Join(Algorithms(), "、"))
+			}
+			if !seen[name] {
+				seen[name] = true
+				out = append(out, name)
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil, errors.New("未指定任何哈希算法")
+	}
+	return out, nil
+}
+
 // IsSupported 报告 name（大写规范名）是否是支持的算法。
 func IsSupported(name string) bool {
 	return lookup(name) != nil
@@ -65,10 +103,12 @@ func lookup(name string) *algSpec {
 	return nil
 }
 
+// keyCleaner 复用一个 Replacer，避免每次归一化都构造一次替换表。
+var keyCleaner = strings.NewReplacer("-", "", "_", "", " ", "", ".", "")
+
 // NormalizeKey 把 SHA-256 / SHA2-256 / sha_256 之类统一成 SHA256 形式（大写、去掉 - _ . 空格）。
 func NormalizeKey(s string) string {
-	k := strings.ToUpper(s)
-	return strings.NewReplacer("-", "", "_", "", " ", "", ".", "").Replace(k)
+	return keyCleaner.Replace(strings.ToUpper(s))
 }
 
 // NormalizeName 把剪贴板/用户输入里的算法写法归一化成规范名（如 "SHA-512" → "SHA512"）。

@@ -6,7 +6,7 @@ package hashing
 //
 //	go test -tags benchsha256 -run TestBenchSHA256 -v -count=1 .
 //
-// 同一进程内交替测量：生产实现 base、若干生成器变体（见 sha256_avx2_gen.go）、
+// 同一进程内交替测量：生产实现 base、若干生成器变体（见 tools/genbench）、
 // Go 标准库；若设置了 BENCH_OPENSSL_BIN（CI 中由 gcc 编译的 bench/openssl_bench.c），
 // 还把 OpenSSL EVP 作为第三方子进程加入同一轮。每轮按正序+逆序对称采样
 // （ABCC...CBA），用逐轮配对比值抵消 CPU 频率漂移，因此结果可在不同 runner 硬件间
@@ -33,7 +33,7 @@ import (
 
 const benchSize = 32 << 20
 
-// 基准变体（由 sha256_avx2_gen.go 生成到 sha256_avx2_bench_amd64.s）。
+// 基准变体（由 tools/genbench 生成到 sha256_avx2_bench_amd64.s）。
 //
 //go:noescape
 func sha256BlockBenchOurs(state *[8]uint32, data []byte)

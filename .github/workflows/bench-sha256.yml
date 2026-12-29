@@ -16,7 +16,7 @@ on:
       - 'internal/hashing/sha256_avx2_amd64.go'
       - 'internal/hashing/hashing.go'
       - 'internal/hashing/digest.go'
-      - 'sha256_avx2_gen.go'
+      - 'tools/genbench/**'
       - '.github/workflows/bench-sha256.yml'
 
 permissions:
