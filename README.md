@@ -1,14 +1,10 @@
-<p align="right">
-  <b>简体中文</b> · <a href="README.en.md">English</a>
-</p>
-
 # file-hasher
 
-单文件、零依赖、剪贴板自动比对的文件哈希校验工具。
+单文件、零依赖、剪贴板自动比对的文件哈希校验工具。 · **简体中文** / [English](README.en.md)
 
-[![Release](https://img.shields.io/github/v/release/Ausli/file-hasher?style=flat&labelColor=f1f5f9&color=0d9488&label=release)](https://github.com/Ausli/file-hasher/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/Ausli/file-hasher/ci.yml?style=flat&labelColor=f1f5f9&color=10b981&label=ci)](https://github.com/Ausli/file-hasher/actions/workflows/ci.yml)
-[![Go](https://img.shields.io/github/go-mod/go-version/Ausli/file-hasher?style=flat&labelColor=f1f5f9&color=0284c7&label=go)](go.mod)
+[![Release](https://img.shields.io/github/v/release/Ausli/file-hasher?style=flat&labelColor=f1f5f9&color=2563eb&label=release)](https://github.com/Ausli/file-hasher/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/Ausli/file-hasher/ci.yml?style=flat&labelColor=f1f5f9&label=ci)](https://github.com/Ausli/file-hasher/actions/workflows/ci.yml)
+[![Go](https://img.shields.io/github/go-mod/go-version/Ausli/file-hasher?style=flat&labelColor=f1f5f9&color=64748b&label=go)](go.mod)
 [![License](https://img.shields.io/github/license/Ausli/file-hasher?style=flat&labelColor=f1f5f9&color=64748b&label=license)](LICENSE)
 
 <picture>
