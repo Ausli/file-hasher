@@ -2,34 +2,19 @@
   <b>简体中文</b> · <a href="README.en.md">English</a>
 </p>
 
-<p align="center">
-  <img src="docs/banner.svg" alt="file-hasher" width="840" />
+# file-hasher
+
+**单文件 · 零依赖 · 剪贴板自动比对的文件哈希校验工具**
+
+<p>
+  <a href="https://github.com/Ausli/file-hasher/releases/latest"><img src="https://img.shields.io/github/v/release/Ausli/file-hasher?style=flat&labelColor=f1f5f9&color=0d9488&label=release" alt="Release" /></a>
+  <a href="https://github.com/Ausli/file-hasher/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Ausli/file-hasher/ci.yml?style=flat&labelColor=f1f5f9&color=10b981&label=ci" alt="CI" /></a>
+  <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/Ausli/file-hasher?style=flat&labelColor=f1f5f9&color=0284c7&label=go" alt="Go" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Ausli/file-hasher?style=flat&labelColor=f1f5f9&color=64748b&label=license" alt="License" /></a>
 </p>
 
 <p align="center">
-  <strong>单文件 · 零依赖 · 剪贴板自动比对的文件哈希校验工具</strong>
-</p>
-
-<p align="center">
-  <code>MD5</code> · <code>SHA-1</code> · <code>SHA-224</code> · <code>SHA-256</code> · <code>SHA-384</code> · <code>SHA-512</code> · <code>CRC32</code>
-</p>
-
-<p align="center">
-  <a href="https://github.com/Ausli/file-hasher/releases/latest"><img src="https://img.shields.io/github/v/release/Ausli/file-hasher?style=flat-square&color=18181b&labelColor=27272a&label=release" alt="Release" /></a>
-  <a href="https://github.com/Ausli/file-hasher/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Ausli/file-hasher/ci.yml?style=flat-square&labelColor=27272a&label=ci" alt="CI" /></a>
-  <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/Ausli/file-hasher?style=flat-square&color=00add8&labelColor=27272a&label=go" alt="Go" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/Ausli/file-hasher?style=flat-square&color=52525b&labelColor=27272a&label=license" alt="License" /></a>
-  <img src="https://img.shields.io/badge/cgo-disabled-52525b?style=flat-square&labelColor=27272a" alt="CGO Disabled" />
-  <img src="https://img.shields.io/badge/platform-win%20%7C%20linux%20%7C%20macos-3f3f46?style=flat-square&labelColor=27272a" alt="Platform" />
-</p>
-
-<p align="center">
-  <a href="#安装">安装</a> ·
-  <a href="#用法">用法</a> ·
-  <a href="#剪贴板自动比对">剪贴板比对</a> ·
-  <a href="#windows-gui--右键菜单">Windows 集成</a> ·
-  <a href="#性能与实现">性能与实现</a> ·
-  <a href="#从源码编译">编译</a>
+  <img src="docs/gui.png" alt="Windows 图形界面版截图：显示 hello.txt 的 MD5 / SHA256 / SHA512，其中与剪贴板一致的 SHA256 行高亮" width="720">
 </p>
 
 ---
@@ -176,10 +161,6 @@ file-hasher setup.exe -a SHA256 -nopause
 ### 图形界面（GUI）
 
 Windows 专属的图形窗口版（`gui/`，`windowsgui` 子系统，不弹控制台窗口），随 Windows 压缩包一起发布（`file-hasher-gui.exe`）。与命令行版共用同一套哈希实现与参数语义；窗口用 Win32 GDI 自绘，无第三方依赖，单文件运行。
-
-<p align="center">
-  <img src="docs/gui.png" alt="Windows 图形界面版截图：显示 hello.txt 的 MD5 / SHA256 / SHA512，其中与剪贴板一致的 SHA256 行高亮" width="720">
-</p>
 
 - **文件信息**：文件名、完整路径、大小、修改时间
 - **并行计算 + 进度**：默认 MD5 / SHA256 / SHA512（`-a` 可指定其它算法）；窗口立即弹出并显示各算法的「计算中…」与百分比进度，后台计算完成后自动刷新

@@ -2,34 +2,19 @@
   <b>English</b> · <a href="README.md">简体中文</a>
 </p>
 
-<p align="center">
-  <img src="docs/banner.svg" alt="file-hasher" width="840" />
+# file-hasher
+
+**Single file · zero dependencies · file hashing with clipboard matching**
+
+<p>
+  <a href="https://github.com/Ausli/file-hasher/releases/latest"><img src="https://img.shields.io/github/v/release/Ausli/file-hasher?style=flat&labelColor=f1f5f9&color=0d9488&label=release" alt="Release" /></a>
+  <a href="https://github.com/Ausli/file-hasher/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Ausli/file-hasher/ci.yml?style=flat&labelColor=f1f5f9&color=10b981&label=ci" alt="CI" /></a>
+  <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/Ausli/file-hasher?style=flat&labelColor=f1f5f9&color=0284c7&label=go" alt="Go" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Ausli/file-hasher?style=flat&labelColor=f1f5f9&color=64748b&label=license" alt="License" /></a>
 </p>
 
 <p align="center">
-  <strong>Single file · zero dependencies · file hashing with clipboard matching</strong>
-</p>
-
-<p align="center">
-  <code>MD5</code> · <code>SHA-1</code> · <code>SHA-224</code> · <code>SHA-256</code> · <code>SHA-384</code> · <code>SHA-512</code> · <code>CRC32</code>
-</p>
-
-<p align="center">
-  <a href="https://github.com/Ausli/file-hasher/releases/latest"><img src="https://img.shields.io/github/v/release/Ausli/file-hasher?style=flat-square&color=18181b&labelColor=27272a&label=release" alt="Release" /></a>
-  <a href="https://github.com/Ausli/file-hasher/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Ausli/file-hasher/ci.yml?style=flat-square&labelColor=27272a&label=ci" alt="CI" /></a>
-  <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/Ausli/file-hasher?style=flat-square&color=00add8&labelColor=27272a&label=go" alt="Go" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/Ausli/file-hasher?style=flat-square&color=52525b&labelColor=27272a&label=license" alt="License" /></a>
-  <img src="https://img.shields.io/badge/cgo-disabled-52525b?style=flat-square&labelColor=27272a" alt="CGO Disabled" />
-  <img src="https://img.shields.io/badge/platform-win%20%7C%20linux%20%7C%20macos-3f3f46?style=flat-square&labelColor=27272a" alt="Platform" />
-</p>
-
-<p align="center">
-  <a href="#installation">Installation</a> ·
-  <a href="#usage">Usage</a> ·
-  <a href="#clipboard-matching">Clipboard matching</a> ·
-  <a href="#windows-gui--context-menu">Windows integration</a> ·
-  <a href="#performance--implementation">Performance &amp; implementation</a> ·
-  <a href="#build-from-source">Build</a>
+  <img src="docs/gui.png" alt="Windows GUI: hello.txt with MD5 / SHA256 / SHA512, the SHA256 row matching the clipboard is highlighted" width="720">
 </p>
 
 ---
@@ -176,10 +161,6 @@ Copy the checksum text from a web page, a release page or a terminal — no need
 ### GUI
 
 Windows-only graphical version (`gui/`, `windowsgui` subsystem, no console window), shipped with the Windows archive as `file-hasher-gui.exe`. It shares the same hashing implementations and argument semantics as the CLI; the window is custom-drawn with Win32 GDI, has no third-party dependencies, and runs from a single file.
-
-<p align="center">
-  <img src="docs/gui.png" alt="Windows GUI: hello.txt with MD5 / SHA256 / SHA512, the SHA256 row matching the clipboard is highlighted" width="720">
-</p>
 
 - **File info**: file name, full path, size, modification time
 - **Parallel computation + progress**: MD5 / SHA256 / SHA512 by default (`-a` selects others); the window opens immediately showing 「计算中…」 and a percentage per algorithm, then refreshes when background hashing finishes
