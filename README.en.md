@@ -1,119 +1,44 @@
-<p align="center">
+<p align="right">
   <b>English</b> · <a href="README.md">简体中文</a>
 </p>
 
 <p align="center">
-  <img src="docs/banner.svg" alt="file-hasher — a lightweight, fast, cross-platform file hashing utility" width="880">
+  <img src="docs/banner.svg" alt="file-hasher" width="840" />
 </p>
 
-<div align="center">
+<p align="center">
+  <strong>Single file · zero dependencies · file hashing with clipboard matching</strong>
+</p>
 
-**A lightweight, fast, cross-platform file hashing utility**
+<p align="center">
+  <code>MD5</code> · <code>SHA-1</code> · <code>SHA-224</code> · <code>SHA-256</code> · <code>SHA-384</code> · <code>SHA-512</code> · <code>CRC32</code>
+</p>
 
-Computes MD5 + SHA256 + SHA512 by default · Matches hashes from your clipboard · One single executable, zero dependencies
+<p align="center">
+  <a href="https://github.com/Ausli/file-hasher/releases/latest"><img src="https://img.shields.io/github/v/release/Ausli/file-hasher?style=flat-square&color=18181b&labelColor=27272a&label=release" alt="Release" /></a>
+  <a href="https://github.com/Ausli/file-hasher/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Ausli/file-hasher/ci.yml?style=flat-square&labelColor=27272a&label=ci" alt="CI" /></a>
+  <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/Ausli/file-hasher?style=flat-square&color=00add8&labelColor=27272a&label=go" alt="Go" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Ausli/file-hasher?style=flat-square&color=52525b&labelColor=27272a&label=license" alt="License" /></a>
+  <img src="https://img.shields.io/badge/cgo-disabled-52525b?style=flat-square&labelColor=27272a" alt="CGO Disabled" />
+  <img src="https://img.shields.io/badge/platform-win%20%7C%20linux%20%7C%20macos-3f3f46?style=flat-square&labelColor=27272a" alt="Platform" />
+</p>
 
-[![Release](https://img.shields.io/github/v/release/Ausli/file-hasher?style=flat-square&logo=github&label=Release)](https://github.com/Ausli/file-hasher/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/Ausli/file-hasher/ci.yml?style=flat-square&label=CI)](https://github.com/Ausli/file-hasher/actions/workflows/ci.yml)
-[![Go](https://img.shields.io/github/go-mod/go-version/Ausli/file-hasher?style=flat-square&logo=go&label=Go)](go.mod)
-[![License](https://img.shields.io/github/license/Ausli/file-hasher?style=flat-square&color=blue&label=License)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-0078D6?style=flat-square)](#quick-start)
-[![Stars](https://img.shields.io/github/stars/Ausli/file-hasher?style=flat-square&logo=github&label=Stars&color=yellow)](https://github.com/Ausli/file-hasher/stargazers)
+<p align="center">
+  <a href="#installation">Installation</a> ·
+  <a href="#usage">Usage</a> ·
+  <a href="#clipboard-matching">Clipboard matching</a> ·
+  <a href="#windows-gui--context-menu">Windows integration</a> ·
+  <a href="#performance--implementation">Performance &amp; implementation</a> ·
+  <a href="#build-from-source">Build</a>
+</p>
 
-[Quick Start](#quick-start) · [Usage](#usage) · [Clipboard Matching](#clipboard-matching) · [GUI](#gui) · [Context Menu](#windows-context-menu) · [Development](#development--implementation)
+---
 
-</div>
-
-## Features
-
-- 🎯 **Three algorithms by default**: MD5, SHA256 and SHA512; `-a` also supports SHA1, SHA224, SHA384 and CRC32 (IEEE, non-cryptographic checksum)
-- ⚡ **Read once, hash in parallel**: one sequential read feeds every algorithm at once, overlapping disk I/O with hashing — large files are never re-read
-- 📋 **Clipboard matching**: reads text hashes from the clipboard and compares them one by one; matching algorithms get the whole row highlighted and tagged `✅ 与剪贴板一致` (matches clipboard)
-  - Understands `sha256:37b7…`, `sha256 = 37b7…`, `SHA-512：37b7…`, `SHA256 (filename) = 37b7…`, `crc32:1a2b3c4d`, bare hex, and `sha256sum` output lines
-  - Computes missing algorithms automatically if the clipboard mentions one that wasn't requested (e.g. `sha1:…`)
-  - If the clipboard holds an image / file or no hash is recognized, it just prints a one-line notice without affecting normal output
-- 🚀 **Automatically picks the fastest hash implementation** (no external OpenSSL DLL; consistent behavior on Windows / Linux / macOS)
-  - On common amd64 CPUs, SHA-2 uses AVX2 assembly, about 10–20% faster than the Go standard library; on CPUs with SHA-NI, SHA224 / SHA256 switch to hardware instructions (1.5–2 GB/s)
-  - MD5, SHA1 and other platforms use the Go standard library; see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for implementation details and benchmarks
-- 🖥️ **Windows GUI**: the Windows archive ships `file-hasher-gui.exe` (`windowsgui` subsystem, no console window) — custom-drawn with Win32 GDI, zero third-party dependencies, follows the system light / dark theme; see [GUI](#gui)
-- 🖱️ **Windows context menu**: one single entry, choose between `regular` / `all` modes and overwrite the configuration at any time
-- 🪟 **Terminal and pipe friendly**: in a terminal it pauses at 「按任意键退出...」 (press any key to exit), on success or error; when output is redirected to a pipe / file it doesn't pause and emits no color control codes
-- 📦 **Single file, zero dependencies**: one native executable, no runtime required
-
-## Quick Start
-
-Download the archive for your platform from [Releases](https://github.com/Ausli/file-hasher/releases/latest), unzip, and run it (bundled with `README.md`, `README.en.md` and `LICENSE`):
-
-| Platform | Arch | File |
-|:---:|:---:|:---|
-| Windows | x64 | `file-hasher-windows-amd64.zip` (CLI `file-hasher.exe` + GUI `file-hasher-gui.exe`) |
-| Linux | x64 | `file-hasher-linux-amd64.tar.gz` |
-| Linux | arm64 | `file-hasher-linux-arm64.tar.gz` |
-| macOS | Intel | `file-hasher-darwin-amd64.tar.gz` |
-| macOS | Apple Silicon | `file-hasher-darwin-arm64.tar.gz` |
-
-```bash
-# Computes MD5 + SHA256 + SHA512 by default and matches them against the clipboard
-file-hasher setup.exe
-```
-
-> [!TIP]
-> Every release ships with `SHA256SUMS`: copy the matching line to your clipboard, then verify the archive with the tool itself.
-
-```bash
-# First copy the matching line from SHA256SUMS to your clipboard
-file-hasher file-hasher-windows-amd64.zip
-```
-
-### Build from Source
-
-Requires Go 1.27+, no CGO:
-
-```bash
-# bash
-CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o file-hasher .
-```
-
-```powershell
-# PowerShell
-$env:CGO_ENABLED = "0"; go build -trimpath -ldflags "-s -w" -o file-hasher.exe .
-
-# Optional: GUI build (windowsgui subsystem; placed next to file-hasher.exe, the context menu picks it up automatically)
-$env:CGO_ENABLED = "0"; go build -trimpath -ldflags "-s -w -H=windowsgui" -o file-hasher-gui.exe ./gui
-```
-
-## Usage
+Download a file, copy the checksum from the page, run the tool — no command assembling, no eyeballing hex digits.
 
 ```text
-file-hasher <file> [options]
-```
+$ file-hasher hello.txt
 
-| Option | Description |
-|---|---|
-| `-FilePath <path>` | File path (positional argument also works, PowerShell style is accepted too) |
-| `-a`, `-Algorithms <list>` | Algorithms to compute, comma-separated, e.g. `-a SHA1,SHA256`; default `MD5,SHA256,SHA512` |
-| `-nopause` | Don't wait for a key press at the end (scripts / command-line usage) |
-| `-noclipboard` | Don't read the clipboard or match anything |
-| `-b <MB>` | Read buffer size in MB, default 4 MB |
-| `-BufferSize <bytes>` | Read buffer size in bytes |
-| `-install-menu [regular\|all]` | (Windows) Install / overwrite the context menu, default `regular` |
-| `-uninstall-menu` | (Windows) Remove the context menu |
-| `-h`, `-help` | Show help |
-
-### Examples
-
-```bash
-file-hasher setup.exe                              # default MD5 + SHA256 + SHA512, matched against the clipboard
-file-hasher -FilePath "D:\downloads\setup.exe"     # named-argument style
-file-hasher setup.exe -a MD5,SHA1,SHA224,SHA256,SHA384,SHA512
-file-hasher firmware.bin -a CRC32                  # CRC32 (IEEE) only — non-cryptographic checksum
-file-hasher setup.exe -a SHA256 -nopause
-```
-
-### Example Output
-
-With `sha256:a948904f…` in the clipboard (the CLI itself prints Chinese labels):
-
-```text
 📁 文件信息
 ════════════════════════════
 名称:   hello.txt
@@ -134,35 +59,126 @@ SHA512  : DB3974A97F2407B7CAE1AE637C003068...
 ✅ 计算完成 [耗时: 0.05s]
 ```
 
-## Clipboard Matching
+> Clipboard content: `sha256:a948904f…` (the CLI itself prints Chinese labels; case, whitespace, line breaks and common formats are handled automatically).
 
-On startup the tool reads **text** from the clipboard (images / files and other non-text content show a 「无文本内容」 notice), recognizes hashes in it and compares them item by item. Case, surrounding whitespace and line breaks don't matter:
+---
 
-| Format | Example |
-|---|---|
-| Algorithm prefix + colon / equals sign | `sha256:37b7e169…`, `SHA256 = 37b7e169…`, `SHA-512：37b7…` |
-| Algorithm prefix inside a sentence | `校验值 sha256:37b7e169… 请核对` |
-| BSD / OpenSSL style | `SHA256 (setup.exe) = 37b7e169…` |
-| CRC32 (algorithm prefix required) | `crc32:1a2b3c4d`, `CRC-32 = 1A2B3C4D`, `CRC32 (firmware.bin) = 1a2b3c4d` (IEEE, 8 hex digits) |
-| Bare hexadecimal | `37b7e169…` (inferred from length: 32=MD5, 40=SHA1, 56=SHA224, 64=SHA256, 96=SHA384, 128=SHA512) |
-| `sha256sum` output line | `37b7e169…  setup.exe` |
+## Features
 
-> [!NOTE]
-> CRC32 is IEEE 802.3 (the same algorithm as zlib / PKZIP; a non-cryptographic checksum for integrity checks only). Only the prefixed 8-digit form is recognized — bare 8-digit hex is ignored to avoid false positives in ordinary text.
+| Aspect | Details |
+| :--- | :--- |
+| **Single read** | One sequential pass (4 MB buffer by default); disk reads overlap with hashing of every algorithm |
+| **Hardware acceleration** | On amd64 CPUs with AVX2+BMI1+BMI2, SHA-224/256/384/512 use AVX2 assembly translated from OpenSSL (~10–20% faster than the Go standard library); when the CPU has SHA-NI, SHA-224/256 defer to the Go standard library's hardware instructions (1.5–2 GB/s); no external OpenSSL DLL |
+| **Clipboard matching** | Recognizes common hash formats and highlights matches; computes algorithms that weren't requested (e.g. `sha1:`) on the fly |
+| **Terminal and pipe friendly** | In a terminal it pauses at the end so the window doesn't flash away (kept on success and error); when output is redirected to a pipe / file it drops colors and doesn't pause |
+| **Native and small** | One `CGO_ENABLED=0` executable, zero runtime dependencies; the Windows archive bundles a Win32 GDI custom-drawn GUI (no console window, follows the system light / dark theme) |
+| **Restrained integration** | A single Windows context-menu entry, switchable between `regular` / `all` modes |
 
-Results:
+---
 
-- **Match**: the result row is highlighted end-to-end + tagged `✅ 与剪贴板一致`, and the clipboard summary shows `✅ SHA256 一致`
-- **Mismatch**: `❌ SHA256 不一致（剪贴板: …）`
-- **Unsupported algorithm** (`sha3-256:`, `blake3:`, etc.): yellow notice, not an error
-- **Auto-compute**: when the clipboard contains an algorithm that wasn't computed by default, it is computed too (e.g. `-a MD5` with `sha1:…` in the clipboard also computes SHA1)
+## Installation
 
-## GUI
+### Prebuilt binaries
+
+Download the archive for your platform from [Releases](https://github.com/Ausli/file-hasher/releases/latest), unzip, and run (bundled with `README.md`, `README.en.md` and `LICENSE`):
+
+| Platform | Arch | File |
+| :--- | :--- | :--- |
+| Windows | `amd64` | `file-hasher-windows-amd64.zip` *(CLI `file-hasher.exe` + GUI `file-hasher-gui.exe`)* |
+| Linux | `amd64` | `file-hasher-linux-amd64.tar.gz` |
+| Linux | `arm64` | `file-hasher-linux-arm64.tar.gz` |
+| macOS | `amd64` | `file-hasher-darwin-amd64.tar.gz` |
+| macOS | `arm64` | `file-hasher-darwin-arm64.tar.gz` |
+
+**Self-check**: every release ships with `SHA256SUMS`. Copy the line for the archive you downloaded to the clipboard, then run:
+
+```sh
+file-hasher file-hasher-windows-amd64.zip
+```
+
+---
+
+## Usage
+
+```text
+file-hasher <file> [options]
+```
+
+Computes `MD5`, `SHA256` and `SHA512` by default and matches them against the clipboard; use `-a` to pick `SHA1`, `SHA224`, `SHA384`, `CRC32` (IEEE, non-cryptographic checksum) instead.
+
+### Options
+
+| Option | Description | Default |
+| :--- | :--- | :--- |
+| `-FilePath <path>` | File path (positional argument also works, PowerShell style is accepted too) | — |
+| `-a`, `-Algorithms <list>` | Comma-separated algorithm list, e.g. `SHA1,SHA256` | `MD5,SHA256,SHA512` |
+| `-b <MB>` | Read buffer size in MB (1–256) | `4` |
+| `-BufferSize <bytes>` | Read buffer size in bytes (4 KB–64 MB) | — |
+| `-noclipboard` | Skip reading the clipboard and matching | `false` |
+| `-nopause` | Don't wait for a key press at the end (scripts / CI) | `false` |
+| `-install-menu [regular\|all]` | *Windows* — install or overwrite the context menu | `regular` |
+| `-uninstall-menu` | *Windows* — remove the context menu | — |
+| `-h`, `-help` | Show help | — |
+
+### Examples
+
+```sh
+# Default algorithms + clipboard matching
+file-hasher setup.exe
+
+# Named-argument style (PowerShell habit)
+file-hasher -FilePath "D:\downloads\setup.exe"
+
+# Multiple algorithms
+file-hasher setup.exe -a MD5,SHA1,SHA224,SHA256,SHA384,SHA512
+
+# CRC32 only (IEEE, non-cryptographic checksum)
+file-hasher firmware.bin -a CRC32
+
+# Script scenario: SHA256 only, no key press at the end
+file-hasher setup.exe -a SHA256 -nopause
+```
+
+---
+
+## Clipboard matching
+
+Copy the checksum text from a web page, a release page or a terminal — no need to strip prefixes or line breaks by hand:
+
+| Common format | Example |
+| :--- | :--- |
+| Colon / equals key-value | `sha256:37b7…` · `sha256 = 37b7…` · `SHA-512：37b7…` |
+| OpenSSL / BSD style | `SHA256 (filename) = 37b7…` |
+| CRC32 | `crc32:1a2b3c4d` |
+| `sha256sum` output line | `<hex>  filename` |
+| Bare hex | `a948904f…` |
+
+- If the clipboard mentions an algorithm that wasn't computed (e.g. `sha1:…`), it is computed and matched automatically.
+- If the clipboard holds an image, a file or no recognizable hash, it just prints a short notice without affecting the normal output.
+
+<details>
+<summary>Edge cases and details (click to expand)</summary>
+
+<br>
+
+- **Case, whitespace, line breaks**: ignored; an algorithm prefix embedded in a sentence is recognized too (e.g. `校验值 sha256:37b7… 请核对`).
+- **Bare hex**: algorithm inferred from length (32=MD5, 40=SHA1, 56=SHA224, 64=SHA256, 96=SHA384, 128=SHA512), and it must start the line (a leading `#` is allowed).
+- **CRC32**: IEEE 802.3 (the same algorithm as zlib / PKZIP; non-cryptographic). Only the prefixed, exactly 8-hex-digit form is recognized (`crc32:1a2b3c4d`, `CRC-32 = 1A2B3C4D`, `CRC32 (firmware.bin) = 1a2b3c4d`); **bare 8-digit hex is not recognized**, to avoid false positives in ordinary text.
+- **Results**: match → the row is highlighted + `✅ 与剪贴板一致`, and the summary shows `✅ SHA256 一致`; mismatch → `❌ SHA256 不一致（剪贴板: …）`.
+- **Unsupported algorithms** (`sha3-256:`, `blake3:`, etc.): yellow notice, not an error.
+
+</details>
+
+---
+
+## Windows GUI & context menu
+
+### GUI
 
 Windows-only graphical version (`gui/`, `windowsgui` subsystem, no console window), shipped with the Windows archive as `file-hasher-gui.exe`. It shares the same hashing implementations and argument semantics as the CLI; the window is custom-drawn with Win32 GDI, has no third-party dependencies, and runs from a single file.
 
 <p align="center">
-  <img src="docs/gui.png" alt="Windows GUI: hello.txt with MD5 / SHA256 / SHA512, the SHA256 row matching the clipboard is highlighted" width="680">
+  <img src="docs/gui.png" alt="Windows GUI: hello.txt with MD5 / SHA256 / SHA512, the SHA256 row matching the clipboard is highlighted" width="720">
 </p>
 
 - **File info**: file name, full path, size, modification time
@@ -181,15 +197,14 @@ file-hasher-gui.exe setup.exe -noclipboard                      # ignore the cli
 ```
 
 | Option | Description |
-|---|---|
+| :--- | :--- |
 | `-FilePath <path>` | File path (positional argument also works) |
 | `-a`, `-Algorithms <list>` | Algorithms to compute; default `MD5,SHA256,SHA512` |
 | `-noclipboard` | Don't read the clipboard or match anything |
 
-- When installing the context menu (`-install-menu`), if `file-hasher-gui.exe` sits next to `file-hasher.exe`, the menu entry points to the GUI version; otherwise it falls back to the `conhost.exe` console version (see [Windows context menu](#windows-context-menu))
-- Only Windows has a GUI; on other platforms `gui/` is an empty `main` so `go build ./...` still passes; see [Build from Source](#build-from-source) for build commands
+- Only Windows has a GUI; on other platforms `gui/` is an empty `main` so `go build ./...` still passes; see [Build from source](#build-from-source) for build commands
 
-## Windows Context Menu
+### Windows context menu
 
 The tool comes with a menu installer (writes to the current user registry `HKCU\Software\Classes\*\shell\FileHasher`, no administrator rights required). There is **one single context-menu entry**, configured in one of two modes:
 
@@ -224,19 +239,53 @@ Explorer replaces `%1` with the full path of the right-clicked file.
 
 </details>
 
-## Development & Implementation
+---
 
-Want benchmarks, internals, project layout, or instructions for running tests / contributing? See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) (in Chinese):
+## Performance & implementation
 
-- Performance: measured comparisons between the AVX2 assembly (translated from OpenSSL 4.1.1), the Go standard library, and OpenSSL, plus implementation notes
-- Project layout and dependency direction
-- How it works: the read-and-hash pipeline and clipboard parsing
-- Environment variables (`HASH_DEBUG=1`)
-- Development and test commands, CI behavior, and release flow
+- **Dispatch strategy**: on amd64 CPUs with AVX2+BMI1+BMI2 (and OS support for YMM state), SHA-224/256/384/512 use the AVX2 assembly translated from OpenSSL 4.1.1, ~10–20% faster than the Go standard library; when the CPU has SHA-NI, SHA-224/256 defer to the Go standard library's SHA-NI assembly (1.5–2 GB/s). Everything else — MD5, SHA-1, CRC32, and non-amd64, CPUs without AVX2 or `-tags purego` builds — uses the Go standard library.
+- **Cross-platform consistency**: no external C libraries / OpenSSL DLLs; Windows, Linux and macOS behave the same.
+- **Benchmarks and docs**: architecture notes, trade-offs and measured data live in [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) (in Chinese); the benchmark entry point is `go test -tags benchsha256 -run TestBenchSHA256 -v ./internal/hashing` (variant assembly is generated by `go run ./tools/genbench`, and `bench/openssl_bench.c` is the OpenSSL reference implementation used for paired benchmarks).
+
+<details>
+<summary>Want to see which engine your CPU actually enables? Set HASH_DEBUG=1 (click to expand)</summary>
+
+<br>
+
+With the environment variable `HASH_DEBUG=1` set, the program prints the enabled engine to stderr, for example:
+
+```text
+[engine] Go 标准库 + AVX2 SHA224/SHA256/SHA384/SHA512 汇编
+```
+
+On CPUs without AVX2 or in `-tags purego` builds it prints `[engine] Go 标准库`.
+
+</details>
+
+---
+
+## Build from source
+
+Requires **Go 1.27+**, no CGO needed:
+
+```sh
+# Linux / macOS
+CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o file-hasher .
+```
+
+```powershell
+# Windows (CLI)
+$env:CGO_ENABLED = "0"; go build -trimpath -ldflags "-s -w" -o file-hasher.exe .
+
+# Windows (GUI, windowsgui subsystem)
+$env:CGO_ENABLED = "0"; go build -trimpath -ldflags "-s -w -H=windowsgui" -o file-hasher-gui.exe ./gui
+```
+
+---
 
 ## License
 
-[MIT](LICENSE) © richsnow
+Main project: [MIT](LICENSE) (© richsnow).
 
 Third-party code: `internal/hashing/sha256_openssl_avx2_amd64.s` and `internal/hashing/sha512_openssl_avx2_amd64.s` are translated from OpenSSL 4.1.1 (Apache-2.0; upstream tag/commit, generation commands, original assembly SHA-256 and change notes are in [NOTICE](NOTICE)); full license text in [APACHE-LICENSE-2.0.txt](APACHE-LICENSE-2.0.txt).
 
