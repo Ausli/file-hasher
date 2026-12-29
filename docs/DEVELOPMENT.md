@@ -39,7 +39,7 @@ file-hasher/
 │   ├── clipboard/        剪贴板文本解析与比对
 │   └── platform/         终端/控制台、等待按键、剪贴板读取、Windows 右键菜单
 ├── gui/                  Windows 图形界面版（Win32 GDI 自绘，windowsgui 子系统；非 Windows 为空 main）
-├── docs/                 本文档与 README 用的界面截图（gui.png）
+├── docs/                 本文档与 README 用的界面截图、横幅（gui.png、banner.svg）
 ├── tools/genbench/       基准变体汇编生成器（go run ./tools/genbench）
 └── bench/openssl_bench.c 配对基准用的 OpenSSL 参考实现（仅 CI 基准工作流编译）
 ```
