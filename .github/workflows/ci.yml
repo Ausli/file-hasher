@@ -370,8 +370,8 @@ jobs:
             exit 0
           fi
           cd dist
-          cp ../README.md ../LICENSE .
-          zip -q file-hasher-windows-amd64.zip file-hasher.exe file-hasher-gui.exe README.md LICENSE
+          cp ../README.md ../README.en.md ../LICENSE .
+          zip -q file-hasher-windows-amd64.zip file-hasher.exe file-hasher-gui.exe README.md README.en.md LICENSE
           sha256sum file-hasher-windows-amd64.zip > SHA256SUMS
           cd ..
           # 同名 Release 已存在（例如重打标签）时先删除再重建
@@ -448,12 +448,12 @@ jobs:
           set -euo pipefail
           cd dist
           chmod +x file-hasher-linux-* file-hasher-darwin-*
-          cp ../README.md ../LICENSE .
-          zip -q file-hasher-windows-amd64.zip file-hasher.exe file-hasher-gui.exe README.md LICENSE
+          cp ../README.md ../README.en.md ../LICENSE .
+          zip -q file-hasher-windows-amd64.zip file-hasher.exe file-hasher-gui.exe README.md README.en.md LICENSE
           for f in file-hasher-linux-amd64 file-hasher-linux-arm64 file-hasher-darwin-amd64 file-hasher-darwin-arm64; do
-            tar -czf "$f.tar.gz" "$f" README.md LICENSE
+            tar -czf "$f.tar.gz" "$f" README.md README.en.md LICENSE
           done
-          rm -f README.md LICENSE file-hasher.exe file-hasher-gui.exe file-hasher-linux-amd64 file-hasher-linux-arm64 file-hasher-darwin-amd64 file-hasher-darwin-arm64
+          rm -f README.md README.en.md LICENSE file-hasher.exe file-hasher-gui.exe file-hasher-linux-amd64 file-hasher-linux-arm64 file-hasher-darwin-amd64 file-hasher-darwin-arm64
           sha256sum *.zip *.tar.gz > SHA256SUMS
           ls -la
 
