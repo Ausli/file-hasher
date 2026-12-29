@@ -1,0 +1,108 @@
+# 开发与实现细节
+
+面向想了解内部实现、跑测试或参与开发的读者；一般使用请看 [README](../README.md)。
+
+## 目录
+
+[性能](#性能) · [项目结构](#项目结构) · [工作原理](#工作原理) · [环境变量](#环境变量) · [开发与测试](#开发与测试) · [持续集成（CI）](#持续集成ci) · [许可证与第三方代码](#许可证与第三方代码)
+
+## 性能
+
+256 MB 文件，默认三算法（MD5 + SHA256 + SHA512），i5-9300H（4 核，无 SHA-NI），单核吞吐（32 MiB 内存数据，受频率/温度影响；SHA384/SHA512 为多轮 ABCCBA 配对中位数，其余为单次最好值）：
+
+| 算法 | 翻译版 AVX2 | Go 标准库 | OpenSSL 4.1.1（AVX2，仅作对照） |
+|---|---|---|---|
+| SHA224 | ~460 MB/s | ~390 MB/s | ~450 MB/s |
+| SHA256 | ~440 MB/s | ~405 MB/s | ~447 MB/s |
+| SHA384 | ~650 MB/s | ~553 MB/s | ~653 MB/s |
+| SHA512 | ~641 MB/s | ~539 MB/s | ~650 MB/s |
+
+说明：
+
+- MD5 / SHA-1 / SHA-2 的单条消息是 Merkle–Damgård 串行链，**单个文件的同一个算法无法拆到多核**；能并行的只有不同算法，所以总耗时 ≈ 最慢那个算法（通常是无 SHA-NI 时的 SHA-256 或 SHA-512）的单核速度
+- SHA-256 压缩函数（`internal/hashing/sha256_openssl_avx2_amd64.s`）逐指令翻译自 OpenSSL 4.1.1 的 `sha256_block_data_order_avx2`（tag `openssl-4.1.1`，`crypto/sha/asm/sha512-x86_64.pl` 以 `linux64` flavour 生成；生成命令与原始汇编 SHA-256 见 `NOTICE`，Apache-2.0）：BMI2 `RORX` 循环移位、BMI1 `ANDN` 算 Ch、`LEA` 三操作数加法、Σ0(a) 跨轮流水；消息调度一次处理两个连续块（YMM 高低 128 位各一块），与第一块轮函数交错发射；热循环 16 轮为一轮，适配 uop cache
+- SHA-512 压缩函数（`internal/hashing/sha512_openssl_avx2_amd64.s`）逐指令翻译自 OpenSSL 4.1.1 的 `sha512_block_data_order_avx2`（同一个生成脚本；生成命令与原始汇编 SHA-256 见 `NOTICE`）：80 轮 64 位轮函数 + AVX2 消息调度（YMM 同时算相邻两个 128 字节块），同样用 BMI2 `RORXQ` / BMI1 `ANDNQ` / `LEA`；固定 Go 栈帧配合动态 64 字节对齐的虚拟窗口指针，循环结构保持 OpenSSL 原样；SHA384 复用同一压缩函数（不同 IV、截断输出）。SHA384/SHA512 实测性能基本一致，均比标准库 AVX2 快约 18–19%，与 OpenSSL AVX2 相差约 1.5%（主要是代码对齐/Go 调用开销；实验过 `PCALIGN`，在 Intel 本机反而略慢且历史数据显示 AMD 上方向相反，故不采用）。CI 配对实测 SHA256 与 OpenSSL 持平（Intel Xeon 上 ±0.5%）
+- 在带 SHA-NI 的 CPU（Intel Ice Lake 及以后大核 / AMD Zen 及以后 / Apple Silicon）上，SHA224/SHA256 自动改用标准库的硬件指令（SHA-NI），可达 1.5–2 GB/s；SHA384/SHA512 继续走 AVX2 汇编（Go 标准库的 SHA512 也只有 AVX2 路径）。不再使用外部 OpenSSL DLL，因此支持 Intel SHA512 扩展（`vsha512rnds2/msg1/msg2`）的 CPU 上 SHA384/SHA512 也统一走 AVX2 汇编（约 650 MB/s，不再有 OpenSSL 的硬件加速路径）
+- 256 MB 文件默认三算法端到端约 0.69–0.80 s（受 CPU 频率/温度影响较大），纯 Go+AVX2 路径与之前的 OpenSSL / 混合引擎实测差距在 ±3% 以内
+- 想再快只能换可并行的算法（如 BLAKE3，但摘要与标准 SHA-2 不兼容），或批量多文件时按文件并行
+
+## 项目结构
+
+```text
+file-hasher/
+├── main.go / app.go      入口与流程编排（参数 → 菜单/帮助/计算 → 输出）
+├── cli.go                参数解析、算法列表归一化、帮助文本
+├── compute.go            单读线程 + 每算法工作线程 + 读缓冲池
+├── output.go             终端输出格式化（样式走 platform.Style）
+├── internal/
+│   ├── hashing/          算法注册表、Go 标准库适配、翻译版 AVX2 SHA-2 汇编、CPU 特性检测、摘要状态机
+│   ├── clipboard/        剪贴板文本解析与比对
+│   └── platform/         终端/控制台、等待按键、剪贴板读取、Windows 右键菜单
+├── gui/                  Windows 图形界面版（Win32 GDI 自绘，windowsgui 子系统；非 Windows 为空 main）
+├── docs/                 本文档与 README 用的界面截图（gui.png）
+├── tools/genbench/       基准变体汇编生成器（go run ./tools/genbench）
+└── bench/openssl_bench.c 配对基准用的 OpenSSL 参考实现（仅 CI 基准工作流编译）
+```
+
+依赖方向：main → internal/hashing / internal/clipboard / internal/platform；
+gui（仅 Windows）→ internal/hashing / internal/clipboard / internal/platform；
+clipboard → hashing 只用到算法名归一化与长度映射，platform → hashing 只用到算法列表。
+
+## 工作原理
+
+1. `computeHashes` 启动一个读线程 + 每个算法一个工作线程；读线程每读满一块（默认 4 MB）就把同一份数据发给所有工作线程，再读下一块（通道容量 2，内存有界），读盘与计算重叠；读缓冲循环复用（固定 4 块，引用计数归零后还给缓冲池）
+2. 每个工作线程用各自的哈希实例（AVX2 SHA-2 或 Go 标准库）增量更新，结束后输出大写十六进制
+3. 剪贴板文本用 O(n) 手写扫描（不用正则，避免超长/病态文本下的性能塌方）识别出 `(算法, 哈希)` 候选，与计算结果按算法比对（不区分大小写）；一致的算法在输出时整行高亮
+
+## 环境变量
+
+| 变量 | 作用 |
+|---|---|
+| `HASH_DEBUG=1` | 在 stderr 打印实际使用的引擎（Go 标准库 + 哪些算法走 AVX2 汇编） |
+
+## 开发与测试
+
+```bash
+go vet ./...
+go test ./... -v
+
+# 只跑汇编层对抗性安全测试（静态审计 / 保护页 / 抢占+GC 压力 / 零分配 / 随机差分）
+go test -run 'TestASM' -v ./internal/hashing
+
+# 竞态检测
+go test -race ./...
+
+# purego 回退路径（不编译 amd64 汇编）
+go test -tags purego ./...
+
+# 重新生成基准变体汇编（仅 benchsha256 标签编译，用于 CI 同机配对对比；
+# CI 的 test-unix（ubuntu-latest）会重跑本命令并 git diff --exit-code 校验生成器与产物一致）
+go run ./tools/genbench
+
+# 本地跑配对基准（生成器变体 / OpenSSL 翻译版 / 标准库；设置 BENCH_OPENSSL_BIN 可加 OpenSSL 子进程）
+go test -tags benchsha256 -run TestBenchSHA256 -v ./internal/hashing
+```
+
+## 持续集成（CI）
+
+`.github/workflows/ci.yml` 的行为：
+
+- **推 `main` / PR**（`*.go`、`*.s`、`go.mod`、`go.sum` 或工作流文件变化时触发）：
+  - `test-windows`：`windows-latest`（x64）上 `go vet` + 单元测试 + 冒烟测试（核对 `hello world\n` 的 MD5/SHA256/SHA512、`-FilePath` 写法、文件不存在时返回非 0）；同时构建图形版 `file-hasher-gui.exe`（`-H=windowsgui`）
+  - `test-unix`：每个架构各测一个最新版——`ubuntu-latest`（amd64）、`ubuntu-24.04-arm`（arm64）、`macos-latest`（Apple Silicon）、`macos-26-intel`（Intel）上同样的 `go vet` + 单元测试 + 冒烟测试
+  - `test-race`：`go test -race ./...`
+  - `test-purego`：`go vet/test -tags purego ./...` + 纯 Go 回退二进制冒烟
+  - 生成器一致性（`test-unix` 的 `ubuntu-latest` 一步）：`go run ./tools/genbench` 后 `git diff --exit-code internal/hashing/sha256_avx2_bench_amd64.s`，保证基准变体汇编与生成器同步
+  - `test-goamd64`：`GOAMD64=v1/v2/v3` 三种微架构基线各跑一遍 `go vet` + `go test`
+  - `test-qemu-cpus`：用 `qemu-x86_64` 分别模拟 `qemu64`（无 AVX2）、`Haswell`（AVX2+BMI2 无 SHA-NI）、`Icelake-Server`（带 SHA-NI）、`max`，跑 internal/hashing 的哈希测试与根包/剪贴板测试，再做二进制冒烟，覆盖检测分支（无 AVX2 回退标准库 / AVX2 汇编 / 有 SHA-NI 交给标准库）
+  - `fuzz-smoke`：`FuzzSHA256AVX2`、`FuzzSHA224AVX2`、`FuzzSHA512AVX2`、`FuzzParseClipboard`、`FuzzParseArgs` 各 fuzz 25 秒
+  - `build`：交叉编译 4 个非 Windows 产物（linux/darwin × amd64/arm64；加上 Windows 共 5 个发布产物）
+- **只改文档不跑 CI**：仅当 `*.go`、`*.s`、`go.mod`、`go.sum` 或工作流文件变化时才触发；README、LICENSE 等改动不会触发（`v*` 标签推送不受此限制，始终走发布流程）
+- **缓存**：通过 `actions/setup-go` 缓存 Go 模块与构建缓存（以 `go.mod` 为缓存键）
+- **推送 `v*` 标签**：
+  - Windows 测试一通过，先发布 **pre-release**（仅含 Windows 版本），即使其余平台排队 / 失败也能先拿到可用版本
+  - 全部测试（含 race / purego / GOAMD64 / QEMU / fuzz）与 5 个平台产物构建全部通过后，自动打包（Windows `.zip`，Linux / macOS `.tar.gz`，均附 README / LICENSE / `docs/`）、生成 `SHA256SUMS`，并用完整正式版**覆盖**之前的 pre-release
+
+## 许可证与第三方代码
+
+项目采用 [MIT 许可证](../LICENSE)。两个 AVX2 SHA-2 汇编文件翻译自 OpenSSL 4.1.1（Apache-2.0），归属与上游信息见 [NOTICE](../NOTICE) 和 [APACHE-LICENSE-2.0.txt](../APACHE-LICENSE-2.0.txt)；[README](../README.md#许可证) 的许可证段也有摘要。
