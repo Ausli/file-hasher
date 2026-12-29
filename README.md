@@ -1,28 +1,51 @@
+<div align="center">
+
 # file-hasher
 
-单文件、零依赖、剪贴板自动比对的文件哈希校验工具。 · **简体中文** / [English](README.en.md)
+单文件、零依赖、剪贴板自动比对的文件哈希校验工具
 
-[![Release](https://img.shields.io/github/v/release/Ausli/file-hasher?style=flat&labelColor=f1f5f9&color=2563eb&label=release)](https://github.com/Ausli/file-hasher/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/Ausli/file-hasher/ci.yml?style=flat&labelColor=f1f5f9&label=ci)](https://github.com/Ausli/file-hasher/actions/workflows/ci.yml)
-[![Go](https://img.shields.io/github/go-mod/go-version/Ausli/file-hasher?style=flat&labelColor=f1f5f9&color=64748b&label=go)](go.mod)
-[![License](https://img.shields.io/github/license/Ausli/file-hasher?style=flat&labelColor=f1f5f9&color=64748b&label=license)](LICENSE)
+<p>
+  <a href="https://github.com/Ausli/file-hasher/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/release/Ausli/file-hasher.svg?variant=outline&size=sm&font=jetbrains-mono&mode=dark&labelTextColor=e4e4e7&valueColor=60a5fa" /><img src="https://shieldcn.dev/github/release/Ausli/file-hasher.svg?variant=outline&size=sm&font=jetbrains-mono&mode=light&labelTextColor=0f172a&valueColor=2563eb" alt="Release" /></picture></a>
+  <a href="https://github.com/Ausli/file-hasher/actions/workflows/ci.yml"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/ci/Ausli/file-hasher.svg?workflow=ci.yml&branch=main&variant=outline&size=sm&font=jetbrains-mono&mode=dark&labelTextColor=e4e4e7" /><img src="https://shieldcn.dev/github/ci/Ausli/file-hasher.svg?workflow=ci.yml&branch=main&variant=outline&size=sm&font=jetbrains-mono&mode=light&labelTextColor=0f172a" alt="CI" /></picture></a>
+  <a href="go.mod"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/Go-1.27%2B-60a5fa.svg?logo=go&variant=outline&size=sm&font=jetbrains-mono&mode=dark&labelTextColor=e4e4e7&valueColor=60a5fa" /><img src="https://shieldcn.dev/badge/Go-1.27%2B-2563eb.svg?logo=go&variant=outline&size=sm&font=jetbrains-mono&mode=light&labelTextColor=0f172a&valueColor=2563eb" alt="Go" /></picture></a>
+  <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/license/Ausli/file-hasher.svg?variant=outline&size=sm&font=jetbrains-mono&mode=dark&labelTextColor=e4e4e7&valueColor=60a5fa" /><img src="https://shieldcn.dev/github/license/Ausli/file-hasher.svg?variant=outline&size=sm&font=jetbrains-mono&mode=light&labelTextColor=0f172a&valueColor=2563eb" alt="License" /></picture></a>
+</p>
+
+<p>
+  <a href="https://github.com/Ausli/file-hasher/releases/latest"><strong>下载</strong></a>
+  &nbsp;·&nbsp;
+  <a href="docs/USAGE.md">使用文档</a>
+  &nbsp;·&nbsp;
+  <a href="docs/DEVELOPMENT.md">实现细节</a>
+  &nbsp;·&nbsp;
+  <a href="README.en.md">English</a>
+</p>
+
+<br />
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/gui-dark.png" />
-  <img src="docs/gui.png" alt="file-hasher GUI" width="680" />
+  <img src="docs/gui.png" alt="file-hasher GUI" width="760" />
 </picture>
 
-<sub>自动跟随系统深浅色主题 · 截图随系统/浏览器外观切换</sub>
+<p><sub>Windows 原生 GUI · 自动跟随系统深浅色主题</sub></p>
 
-- **复制即校验**：自动识别剪贴板里的哈希（`sha256:...`、裸 hex、`sha256sum` 输出行等），不用手改前缀或肉眼对齐。
-- **轻且快**：`CGO_ENABLED=0` 单文件零依赖；单次顺序读盘并行计算多个算法，支持 `MD5` / `SHA1` / `SHA224` / `SHA256` / `SHA384` / `SHA512` / `CRC32`。
-- **克制集成**：Windows 另附无黑框原生 GUI（Win32 自绘），右键菜单只占一个入口。
+</div>
+
+<br />
+
+| 复制即校验 | 单次读盘多算法 | 轻量零依赖 |
+| :--- | :--- | :--- |
+| 自动识别剪贴板里的哈希值（如 `sha256:`、裸 hex 或 `sha256sum` 输出），无需手改前缀或肉眼对齐。 | 顺序读盘一次、多算法并行计算，支持 MD5、SHA-1、SHA-224、SHA-256、SHA-384、SHA-512 与 CRC32。 | 纯 Go 编译、零运行时依赖。Windows 附无黑框 Win32 GUI，右键菜单只占一个入口。 |
 
 ## 下载
 
-前往 [Releases](https://github.com/Ausli/file-hasher/releases/latest) 下载对应平台压缩包，解压即用（Windows 包约 2 MB，含 `file-hasher.exe` 与 `file-hasher-gui.exe`；Linux / macOS 不到 1 MB）。
+前往 [Releases](https://github.com/Ausli/file-hasher/releases/latest) 下载对应平台压缩包，解压即用：
 
-校验压缩包本身：点 Release 页面资产右侧的 `sha256` 复制图标（或复制 `SHA256SUMS` 对应行），再运行 `file-hasher <压缩包>`。
+- **Windows**：约 2 MB，含 `file-hasher.exe` 与 `file-hasher-gui.exe`
+- **Linux / macOS**：不到 1 MB，单文件可执行
+
+> **自校验**：点击 Release 资产右侧的 `sha256` 复制图标（或复制 `SHA256SUMS` 对应行），运行 `file-hasher <压缩包>`。
 
 ## 用法
 
@@ -41,7 +64,7 @@ file-hasher.exe -uninstall-menu           # 卸载
 
 ## 文档
 
-- [完整使用说明](docs/USAGE.md) — 参数表、GUI 说明、剪贴板规则、手动注册表、`HASH_DEBUG=1`、源码编译
+- [完整使用说明](docs/USAGE.md) — 全部参数、GUI 快捷键、剪贴板规则、手动注册表、`HASH_DEBUG=1`、源码编译
 - [开发与实现细节](docs/DEVELOPMENT.md) — 性能对照 OpenSSL、CPU 调度策略、架构、测试与 CI
 
 ## 许可证

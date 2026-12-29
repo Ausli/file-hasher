@@ -1,34 +1,57 @@
+<div align="center">
+
 # file-hasher
 
-Single-file, zero-dependency file hash checker with automatic clipboard matching. · [简体中文](README.md) / **English**
+Single-file, zero-dependency file hash checker with automatic clipboard matching
 
-[![Release](https://img.shields.io/github/v/release/Ausli/file-hasher?style=flat&labelColor=f1f5f9&color=2563eb&label=release)](https://github.com/Ausli/file-hasher/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/Ausli/file-hasher/ci.yml?style=flat&labelColor=f1f5f9&label=ci)](https://github.com/Ausli/file-hasher/actions/workflows/ci.yml)
-[![Go](https://img.shields.io/github/go-mod/go-version/Ausli/file-hasher?style=flat&labelColor=f1f5f9&color=64748b&label=go)](go.mod)
-[![License](https://img.shields.io/github/license/Ausli/file-hasher?style=flat&labelColor=f1f5f9&color=64748b&label=license)](LICENSE)
+<p>
+  <a href="https://github.com/Ausli/file-hasher/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/release/Ausli/file-hasher.svg?variant=outline&size=sm&font=jetbrains-mono&mode=dark&labelTextColor=e4e4e7&valueColor=60a5fa" /><img src="https://shieldcn.dev/github/release/Ausli/file-hasher.svg?variant=outline&size=sm&font=jetbrains-mono&mode=light&labelTextColor=0f172a&valueColor=2563eb" alt="Release" /></picture></a>
+  <a href="https://github.com/Ausli/file-hasher/actions/workflows/ci.yml"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/ci/Ausli/file-hasher.svg?workflow=ci.yml&branch=main&variant=outline&size=sm&font=jetbrains-mono&mode=dark&labelTextColor=e4e4e7" /><img src="https://shieldcn.dev/github/ci/Ausli/file-hasher.svg?workflow=ci.yml&branch=main&variant=outline&size=sm&font=jetbrains-mono&mode=light&labelTextColor=0f172a" alt="CI" /></picture></a>
+  <a href="go.mod"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/Go-1.27%2B-60a5fa.svg?logo=go&variant=outline&size=sm&font=jetbrains-mono&mode=dark&labelTextColor=e4e4e7&valueColor=60a5fa" /><img src="https://shieldcn.dev/badge/Go-1.27%2B-2563eb.svg?logo=go&variant=outline&size=sm&font=jetbrains-mono&mode=light&labelTextColor=0f172a&valueColor=2563eb" alt="Go" /></picture></a>
+  <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/license/Ausli/file-hasher.svg?variant=outline&size=sm&font=jetbrains-mono&mode=dark&labelTextColor=e4e4e7&valueColor=60a5fa" /><img src="https://shieldcn.dev/github/license/Ausli/file-hasher.svg?variant=outline&size=sm&font=jetbrains-mono&mode=light&labelTextColor=0f172a&valueColor=2563eb" alt="License" /></picture></a>
+</p>
+
+<p>
+  <a href="https://github.com/Ausli/file-hasher/releases/latest"><strong>Download</strong></a>
+  &nbsp;·&nbsp;
+  <a href="docs/USAGE.en.md">Usage</a>
+  &nbsp;·&nbsp;
+  <a href="docs/DEVELOPMENT.md">Development</a>
+  &nbsp;·&nbsp;
+  <a href="README.md">简体中文</a>
+</p>
+
+<br />
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/gui-dark.png" />
-  <img src="docs/gui.png" alt="file-hasher GUI" width="680" />
+  <img src="docs/gui.png" alt="file-hasher GUI" width="760" />
 </picture>
 
-<sub>Follows your system light/dark theme · screenshot switches with system/browser appearance</sub>
+<p><sub>Native Windows GUI · follows system light/dark theme automatically</sub></p>
 
-- **Copy and verify**: automatically recognizes hashes in the clipboard (`sha256:...`, bare hex, `sha256sum` output lines, etc.) — no manual prefix stripping or eyeballing hex digits.
-- **Small and fast**: a single `CGO_ENABLED=0` binary with zero dependencies; one sequential read computes multiple algorithms in parallel, supporting `MD5` / `SHA1` / `SHA224` / `SHA256` / `SHA384` / `SHA512` / `CRC32`.
-- **Restrained integration**: a native Windows GUI with no console window (custom-drawn with Win32), and a single context-menu entry.
+</div>
+
+<br />
+
+| Copy and verify | One read, many algorithms | Lightweight and dependency-free |
+| :--- | :--- | :--- |
+| Automatically recognizes hashes in the clipboard (e.g. `sha256:`, bare hex, or `sha256sum` output) — no manual prefix fixes or eyeballing hex digits. | Reads the file once sequentially and computes multiple algorithms in parallel, supporting MD5, SHA-1, SHA-224, SHA-256, SHA-384, SHA-512, and CRC32. | Built with pure Go and zero runtime dependencies. Ships with a console-free Win32 GUI on Windows and a single context-menu entry. |
 
 ## Download
 
-Download the archive for your platform from [Releases](https://github.com/Ausli/file-hasher/releases/latest) and unzip — ready to run (Windows archive ~2 MB with `file-hasher.exe` and `file-hasher-gui.exe`; Linux / macOS under 1 MB).
+Download the archive for your platform from [Releases](https://github.com/Ausli/file-hasher/releases/latest) and unzip — ready to run:
 
-To verify the archive itself: click the `sha256` copy icon next to the asset on the release page (or copy the matching line from `SHA256SUMS`), then run `file-hasher <archive>`.
+- **Windows**: ~2 MB, includes `file-hasher.exe` and `file-hasher-gui.exe`
+- **Linux / macOS**: under 1 MB, a single executable
+
+> **Self-check**: click the `sha256` copy icon next to the release asset (or copy the matching line from `SHA256SUMS`), then run `file-hasher <archive>`.
 
 ## Usage
 
 ```sh
 file-hasher setup.exe                     # default MD5 / SHA256 / SHA512 + clipboard matching
-file-hasher setup.exe -a SHA1,SHA256      # pick algorithms (SHA1 / SHA224 / SHA384 / CRC32 are optional)
+file-hasher setup.exe -a SHA1,SHA256      # pick algorithms (SHA1/SHA224/SHA384/CRC32 optional)
 file-hasher setup.exe -a SHA256 -nopause  # scripting: don't wait for a key press at the end
 ```
 
@@ -41,8 +64,8 @@ file-hasher.exe -uninstall-menu           # remove
 
 ## Docs
 
-- [Full usage guide](docs/USAGE.en.md) — options, GUI, clipboard rules, manual registry keys, `HASH_DEBUG=1`, build from source
-- [Development notes](docs/DEVELOPMENT.md) — performance vs OpenSSL, CPU dispatch, architecture, tests and CI (in Chinese)
+- [Full usage guide](docs/USAGE.en.md) — all options, GUI shortcuts, clipboard rules, manual registry keys, `HASH_DEBUG=1`, build from source
+- [Development notes](docs/DEVELOPMENT.md) — performance vs OpenSSL, CPU dispatch strategy, architecture, tests and CI (in Chinese)
 
 ## License
 
