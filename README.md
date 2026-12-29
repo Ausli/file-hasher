@@ -45,7 +45,7 @@
 - **Windows**：约 2 MB，含 `file-hasher.exe` 与 `file-hasher-gui.exe`
 - **Linux / macOS**：不到 1 MB，单文件可执行
 
-> **自校验**：点击 Release 资产右侧的 `sha256` 复制图标（或复制 `SHA256SUMS` 对应行），运行 `file-hasher <压缩包>`。
+> **自校验**：复制 Release 资产右侧的 `sha256` 值（或 `SHA256SUMS` 对应行），运行 `file-hasher <压缩包>`。
 
 ## 用法
 

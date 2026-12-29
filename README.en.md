@@ -45,7 +45,7 @@ Download the archive for your platform from [Releases](https://github.com/Ausli/
 - **Windows**: ~2 MB, includes `file-hasher.exe` and `file-hasher-gui.exe`
 - **Linux / macOS**: under 1 MB, a single executable
 
-> **Self-check**: click the `sha256` copy icon next to the release asset (or copy the matching line from `SHA256SUMS`), then run `file-hasher <archive>`.
+> **Self-check**: copy the `sha256` value next to the release asset (or the matching `SHA256SUMS` line), then run `file-hasher <archive>`.
 
 ## Usage
 
