@@ -4,10 +4,12 @@
 // Go 的 regexp 在这种模式上扫 1 MB 要几百毫秒到几秒（实测病态输入可达 2 s），
 // 手写扫描是 O(n) 且常数极小。
 //
-// 支持的格式（与原先三条正则语义完全等价，ASCII 大小写不敏感）：
+// 支持的格式（ASCII 大小写不敏感）：
 //   - 算法名 token：[A-Za-z][A-Za-z0-9_-]{1,15}，取最长的 2..16 字符
-//   - 十六进制：连续的 [0-9a-fA-F]，至少 32 个；超过 128 个时取前 128 个
+//   - 十六进制：连续的 [0-9a-fA-F]；常规摘要 32..128 个（超过 128 个时取前 128 个），
+//     CRC32 等短摘要只支持带算法前缀且必须恰好等于摘要长度（CRC32 为 8 个）
 //   - sha256:xxxx / sha256 = xxxx / SHA256 (文件名) = xxxx / 裸十六进制 / sha256sum 输出行
+//   - 裸十六进制按长度推断算法（仅 32..128，裸 8 位十六进制不识别，避免误报）
 package clipboard
 
 import (
@@ -75,17 +77,55 @@ func algoTokenBefore(text string, end, minStart int) (raw string, start int, ok 
 // 连续超过 128 个时只取前 128 个（与正则 {32,128} 的贪心行为一致）。
 func hexRun(text string, start int) (hex string, end int, ok bool) {
 	j := start
-	for j < len(text) && isHexDigit(text[j]) {
+	for j < len(text) && j-start < 128 && isHexDigit(text[j]) {
 		j++
 	}
-	n := j - start
-	if n < 32 {
+	if j-start < 32 {
 		return "", 0, false
 	}
-	if n > 128 {
-		n = 128
+	return text[start:j], j, true
+}
+
+type hexDisposition int
+
+const (
+	hexReject hexDisposition = iota // 长度不符合本阶段规则：不消耗，继续扫描
+	hexAccept                       // 命中：产出候选并推进到哈希末尾
+	hexDrop                         // 长度像长摘要但不该产出（如长阶段里的 crc32:<32+ 位>）：消耗但不产出
+)
+
+// hexRunMode 按扫描阶段选择十六进制长度规则：
+//   - shortOnly=false：常规摘要与未知/不支持的 token 走 hexRun（32..128 位）；已注册的短摘要
+//     （CRC32）遇到长十六进制时消耗掉但不产出候选，避免把 `crc32:<64 位>` 误当成 CRC32；
+//   - shortOnly=true：只接受已注册的短摘要，且连续十六进制串必须恰好等于摘要长度（CRC32 为 8 位）。
+func hexRunMode(text string, start int, rawAlgo string, shortOnly bool) (hex string, end int, disp hexDisposition) {
+	algo, known := hashing.NormalizeName(rawAlgo)
+	if known {
+		if want := hashing.HexLength(algo); want > 0 && want < 32 {
+			if !shortOnly {
+				if _, e, ok := hexRun(text, start); ok {
+					return "", e, hexDrop
+				}
+				return "", 0, hexReject
+			}
+			j := start
+			for j < len(text) && j-start <= want && isHexDigit(text[j]) {
+				j++
+			}
+			if j-start != want {
+				return "", 0, hexReject
+			}
+			return text[start:j], j, hexAccept
+		}
 	}
-	return text[start : start+n], start + n, true
+	if shortOnly {
+		return "", 0, hexReject
+	}
+	h, e, ok := hexRun(text, start)
+	if !ok {
+		return "", 0, hexReject
+	}
+	return h, e, hexAccept
 }
 
 // looksLikeUnsupportedHash 识别常见但本工具不支持的算法前缀（用于给出友好提示）。
@@ -99,30 +139,11 @@ func looksLikeUnsupportedHash(s string) bool {
 	return false
 }
 
-// Parse 从剪贴板文本里找出所有可对比的哈希值。
-func Parse(text string) []Candidate {
-	var out []Candidate
-	seen := make(map[string]bool)
-	add := func(algo, rawAlgo, hex string) {
-		hex = strings.ToUpper(hex)
-		key := algo + "|" + hex
-		if seen[key] {
-			return
-		}
-		seen[key] = true
-		out = append(out, Candidate{Algo: algo, RawAlgo: rawAlgo, Hex: hex})
-	}
-	addRaw := func(raw, hex string) {
-		if algo, ok := hashing.NormalizeName(raw); ok {
-			add(algo, raw, hex)
-		} else if looksLikeUnsupportedHash(raw) {
-			add("", raw, hex)
-		}
-	}
-
-	const maxMatches = 32
-
-	// 1) 全文里 "算法:哈希" / "算法=哈希" 形式（前后有其他文字也能认出来）
+// scanSepPrefixed 扫描 "算法:哈希" / "算法=哈希" 形式（前后有其他文字也能认出来）。
+// shortOnly 选择扫描阶段：false 处理常规摘要，true 只处理短摘要。
+// 每个阶段各自最多命中 maxMatches 次；命中后把 searchStart 推进到哈希末尾，避免把哈希串本身
+// 当成算法名 token。
+func scanSepPrefixed(text string, shortOnly bool, maxMatches int, onMatch func(raw, hex string)) {
 	searchStart := 0
 	for pos, n := 0, 0; n < maxMatches; {
 		if pos < searchStart {
@@ -142,18 +163,22 @@ func Parse(text string) []Candidate {
 		for j < len(text) && isHSpace(text[j]) {
 			j++
 		}
-		hex, end, ok := hexRun(text, j)
-		if !ok {
+		hex, end, disp := hexRunMode(text, j, raw, shortOnly)
+		if disp == hexReject {
 			continue
 		}
-		addRaw(raw, hex)
+		if disp == hexAccept {
+			onMatch(raw, hex)
+		}
 		n++
 		searchStart = end
 		pos = end
 	}
+}
 
-	// 2) BSD / OpenSSL 风格 "SHA256 (文件名) = 哈希"
-	searchStart = 0
+// scanBSDPrefixed 扫描 BSD / OpenSSL 风格 "SHA256 (文件名) = 哈希" 形式。
+func scanBSDPrefixed(text string, shortOnly bool, maxMatches int, onMatch func(raw, hex string)) {
+	searchStart := 0
 	for pos, n := 0, 0; n < maxMatches; {
 		if pos < searchStart {
 			pos = searchStart
@@ -205,17 +230,91 @@ func Parse(text string) []Candidate {
 		for j < len(text) && isHSpace(text[j]) {
 			j++
 		}
-		hex, end, ok := hexRun(text, j)
-		if !ok {
+		hex, end, disp := hexRunMode(text, j, raw, shortOnly)
+		if disp == hexReject {
 			continue
 		}
-		addRaw(raw, hex)
+		if disp == hexAccept {
+			onMatch(raw, hex)
+		}
 		n++
 		searchStart = end
 		pos = end
 	}
+}
 
-	// 3) 行首十六进制（裸哈希，或 sha256sum 输出的 "哈希  文件名"）
+// mayHaveShortHash 保守预筛文本里是否可能出现短摘要算法的算法名（忽略大小写与 - _ . 空格）。
+// 返回 false 时一定没有短摘要候选，用来避免给只含长摘要的文本多做一次全量扫描。
+func mayHaveShortHash(text string) bool {
+	for _, key := range hashing.ShortAlgorithmKeys() {
+		if key == "" {
+			continue
+		}
+		for i := 0; i < len(text); i++ {
+			if toUpperASCII(text[i]) != key[0] {
+				continue
+			}
+			k, j := 1, i+1
+			for j < len(text) && k < len(key) {
+				switch text[j] {
+				case '-', '_', '.', ' ':
+					j++
+					continue
+				}
+				if toUpperASCII(text[j]) != key[k] {
+					break
+				}
+				j++
+				k++
+			}
+			if k == len(key) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func toUpperASCII(b byte) byte {
+	if b >= 'a' && b <= 'z' {
+		return b - ('a' - 'A')
+	}
+	return b
+}
+
+// Parse 从剪贴板文本里找出所有可对比的哈希值。
+func Parse(text string) []Candidate {
+	var out []Candidate
+	seen := make(map[string]bool)
+	add := func(algo, rawAlgo, hex string) {
+		hex = strings.ToUpper(hex)
+		key := algo + "|" + hex
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		out = append(out, Candidate{Algo: algo, RawAlgo: rawAlgo, Hex: hex})
+	}
+	addRaw := func(raw, hex string) {
+		if algo, ok := hashing.NormalizeName(raw); ok {
+			add(algo, raw, hex)
+		} else if looksLikeUnsupportedHash(raw) {
+			add("", raw, hex)
+		}
+	}
+
+	const maxMatches = 32
+
+	// 1) "算法:哈希" / "算法=哈希" 与 BSD / OpenSSL 风格：常规摘要和短摘要（CRC32）分阶段扫描。
+	//    短摘要要求带算法前缀且长度恰好 8 位；裸 8 位十六进制不识别（误报率高）。
+	scanSepPrefixed(text, false, maxMatches, addRaw)
+	scanBSDPrefixed(text, false, maxMatches, addRaw)
+	if mayHaveShortHash(text) {
+		scanSepPrefixed(text, true, maxMatches, addRaw)
+		scanBSDPrefixed(text, true, maxMatches, addRaw)
+	}
+
+	// 2) 行首十六进制（裸哈希，或 sha256sum 输出的 "哈希  文件名"）
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	for _, line := range lines {
 		line = strings.TrimRight(line, "\r")

@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"hash"
+	"hash/crc32"
 	"strings"
 )
 
@@ -41,6 +42,8 @@ var registry = []algSpec{
 	{name: "SHA256", aliases: []string{"SHA256", "SHA2256"}, hexLen: 64, newStd: sha256.New},
 	{name: "SHA384", aliases: []string{"SHA384", "SHA2384"}, hexLen: 96, newStd: sha512.New384},
 	{name: "SHA512", aliases: []string{"SHA512", "SHA2512"}, hexLen: 128, newStd: sha512.New},
+	// CRC32 是可选的非加密校验（IEEE 802.3 / zlib / PKZIP 同一算法），不加入默认列表。
+	{name: "CRC32", aliases: []string{"CRC32", "CRC32IEEE", "CRC32ISOHDLC"}, hexLen: 8, newStd: func() hash.Hash { return crc32.NewIEEE() }},
 }
 
 // Algorithms 返回支持的算法规范名（保持注册顺序）。
@@ -73,8 +76,8 @@ func NormalizeAlgorithmList(raw []string) ([]string, error) {
 	}
 	for _, item := range raw {
 		for _, part := range strings.FieldsFunc(item, isSep) {
-			name := strings.ToUpper(part)
-			if !IsSupported(name) {
+			name, ok := NormalizeName(part)
+			if !ok {
 				return nil, fmt.Errorf("不支持的算法: %s（可选: %s）", part, strings.Join(Algorithms(), "、"))
 			}
 			if !seen[name] {
@@ -132,6 +135,27 @@ func NameFromHexLen(n int) string {
 		}
 	}
 	return ""
+}
+
+// HexLength 返回规范名对应摘要的十六进制长度；未知算法返回 0。
+// name 需是规范名（可先用 NormalizeName 归一化别名）。
+func HexLength(name string) int {
+	if s := lookup(name); s != nil {
+		return s.hexLen
+	}
+	return 0
+}
+
+// ShortAlgorithmKeys 返回短摘要算法（十六进制长度 < 32，如 CRC32）的归一化别名键
+// （大写、去掉 - _ . 空格），供剪贴板解析做快速预筛。
+func ShortAlgorithmKeys() []string {
+	var out []string
+	for _, s := range registry {
+		if s.hexLen > 0 && s.hexLen < 32 {
+			out = append(out, s.aliases...)
+		}
+	}
+	return out
 }
 
 // NewStdState 返回走 Go 标准库的算法状态；未知算法返回错误。

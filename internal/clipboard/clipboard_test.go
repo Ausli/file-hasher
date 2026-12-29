@@ -18,6 +18,7 @@ const (
 	sha256Hello = "A948904F2F0F479B8F8197694B30184B0D2ED1C1CD2A1EC0FB85D299A192A447"
 	sha384Hello = "6B3B69FF0A404F28D75E98A066D3FC64FFFD9940870CC68BECE28545B9A75086B343D7A1366838083E4B8F3CA6FD3C80"
 	sha512Hello = "DB3974A97F2407B7CAE1AE637C0030687A11913274D578492558E39C16C017DE84EACDC8C62FE34EE4E12B4B1428817F09B6A2760C3F8A664CEAE94D2434A593"
+	crc32Hello  = "AF083B2D"
 )
 
 func TestParse(t *testing.T) {
@@ -39,6 +40,14 @@ func TestParse(t *testing.T) {
 		{"raw hex sha1", strings.ToLower(sha1Hello), "SHA1", sha1Hello, 1},
 		{"sha256sum line", strings.ToLower(sha256Hello) + "  setup.exe", "SHA256", sha256Hello, 1},
 		{"bsd style", "SHA256 (setup.exe) = " + strings.ToLower(sha256Hello), "SHA256", sha256Hello, 1},
+		{"crc32 prefix colon", "crc32:" + strings.ToLower(crc32Hello), "CRC32", crc32Hello, 1},
+		{"crc32 prefix equals hyphenated", "CRC-32 = " + crc32Hello, "CRC32", crc32Hello, 1},
+		{"crc32 prefix ieee alias", "CRC32-IEEE: " + strings.ToLower(crc32Hello), "CRC32", crc32Hello, 1},
+		{"crc32 prefix inside sentence", "固件校验值 crc32:" + strings.ToLower(crc32Hello) + " 请核对", "CRC32", crc32Hello, 1},
+		{"crc32 bsd style", "CRC32 (firmware.bin) = " + strings.ToLower(crc32Hello), "CRC32", crc32Hello, 1},
+		{"crc32 bare hex ignored", crc32Hello, "", "", 0},
+		{"crc32 wrong length ignored", "crc32:" + strings.Repeat("a", 9), "", "", 0},
+		{"crc32 long hex ignored", "crc32:" + strings.Repeat("a", 64), "", "", 0},
 		{"unsupported sha3", "sha3-256:" + strings.ToLower(sha256Hello), "", sha256Hello, 1},
 		{"plain text", "hello world, no hash here", "", "", 0},
 		{"empty", "", "", "", 0},
@@ -79,14 +88,16 @@ func TestMatch(t *testing.T) {
 		{Algo: "SHA256", Hex: sha256Hello},
 		{Algo: "MD5", Hex: md5Hello},
 		{Algo: "SHA1", Hex: sha1Hello},
+		{Algo: "CRC32", Hex: crc32Hello},
 		{Algo: "", RawAlgo: "sha3-256", Hex: sha256Hello},
 	}
 	computed := map[string]string{
 		"SHA256": sha256Hello,
 		"MD5":    "00000000000000000000000000000000",
+		"CRC32":  crc32Hello,
 	}
 	got := Match(cands, computed)
-	if !got["SHA256"] || got["MD5"] || got["SHA1"] || len(got) != 1 {
+	if !got["SHA256"] || !got["CRC32"] || got["MD5"] || got["SHA1"] || len(got) != 2 {
 		t.Fatalf("unexpected matched set: %+v", got)
 	}
 }
@@ -101,6 +112,7 @@ func TestPathological(t *testing.T) {
 		strings.Repeat(" ", 1<<20),
 		strings.Repeat("sha256: ", 1<<17),
 		strings.Repeat("f", 1<<20) + " " + strings.Repeat("a", 1<<20),
+		"crc32:" + strings.Repeat("a", 1<<20),
 	}
 	for i, in := range inputs {
 		start := time.Now()
@@ -119,9 +131,12 @@ var (
 	refReClipAlgoSep = regexp.MustCompile(`(?i)([a-z][a-z0-9_-]{1,15})[ \t]*[:=][ \t]*([0-9a-f]{32,128})`)
 	refReClipBsd     = regexp.MustCompile(`(?i)([a-z][a-z0-9_-]{1,15})[ \t]*\([^)\r\n]{0,512}\)[ \t]*=[ \t]*([0-9a-f]{32,128})`)
 	refReClipHexLine = regexp.MustCompile(`(?i)^[ \t]*(?:#+[ \t]*)?([0-9a-f]{32,128})(?:[ \t]|$)`)
+	// 短摘要（目前只有 CRC32 的 8 位）只接受带算法前缀、长度恰好且后面不紧跟十六进制字符的形式。
+	refReClipShortSep = regexp.MustCompile(`(?i)([a-z][a-z0-9_-]{1,15})[ \t]*[:=][ \t]*([0-9a-f]{8})`)
+	refReClipShortBsd = regexp.MustCompile(`(?i)([a-z][a-z0-9_-]{1,15})[ \t]*\([^)\r\n]{0,512}\)[ \t]*=[ \t]*([0-9a-f]{8})`)
 )
 
-// parseClipboardHashesRef 是手写扫描之前的正则实现，作为语义基准用于对拍。
+// parseClipboardHashesRef 是正则参考实现，作为语义基准用于对拍。
 func parseClipboardHashesRef(text string) []Candidate {
 	var out []Candidate
 	seen := make(map[string]bool)
@@ -134,22 +149,54 @@ func parseClipboardHashesRef(text string) []Candidate {
 		seen[key] = true
 		out = append(out, Candidate{Algo: algo, RawAlgo: rawAlgo, Hex: hex})
 	}
-	for _, m := range refReClipAlgoSep.FindAllStringSubmatch(text, 32) {
-		raw, hex := m[1], m[2]
+	addRaw := func(raw, hex string) {
 		if algo, ok := hashing.NormalizeName(raw); ok {
 			add(algo, raw, hex)
 		} else if looksLikeUnsupportedHash(raw) {
 			add("", raw, hex)
 		}
 	}
-	for _, m := range refReClipBsd.FindAllStringSubmatch(text, 32) {
-		raw, hex := m[1], m[2]
-		if algo, ok := hashing.NormalizeName(raw); ok {
-			add(algo, raw, hex)
-		} else if looksLikeUnsupportedHash(raw) {
-			add("", raw, hex)
+	// 阶段顺序与 Parse 一致：常规摘要 sep / BSD，然后短摘要（CRC32）sep / BSD。
+	addLong := func(re *regexp.Regexp) {
+		n := 0
+		for _, m := range re.FindAllStringSubmatch(text, -1) {
+			raw, hex := m[1], m[2]
+			if algo, ok := hashing.NormalizeName(raw); ok && hashing.HexLength(algo) < 32 {
+				continue // 短摘要不接受 32..128 位十六进制
+			}
+			n++
+			addRaw(raw, hex)
+			if n >= 32 {
+				break
+			}
 		}
 	}
+	addShort := func(re *regexp.Regexp) {
+		n := 0
+		for _, m := range re.FindAllStringSubmatchIndex(text, -1) {
+			raw, hex := text[m[2]:m[3]], text[m[4]:m[5]]
+			if m[1] < len(text) && isHexDigit(text[m[1]]) {
+				continue // 后面还紧跟十六进制数字：不是恰好 8 位
+			}
+			algo, ok := hashing.NormalizeName(raw)
+			if !ok {
+				continue
+			}
+			want := hashing.HexLength(algo)
+			if want == 0 || want >= 32 || len(hex) != want {
+				continue
+			}
+			n++
+			addRaw(raw, hex)
+			if n >= 32 {
+				break
+			}
+		}
+	}
+	addLong(refReClipAlgoSep)
+	addLong(refReClipBsd)
+	addShort(refReClipShortSep)
+	addShort(refReClipShortBsd)
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	for _, line := range lines {
 		line = strings.TrimRight(line, "\r")
@@ -164,7 +211,7 @@ func parseClipboardHashesRef(text string) []Candidate {
 }
 
 func genRandomClipboardText(rng *rand.Rand) string {
-	algoNames := []string{"sha256", "SHA256", "SHA-512", "sha-256", "md5", "MD5", "sha1", "SHA", "sha3-256", "blake3", "sha_256", "x", "ab", "abc-def_ghi", "a234567890123456", "a2345678901234567", "1abc", "-abc", "k", "sm3"}
+	algoNames := []string{"sha256", "SHA256", "SHA-512", "sha-256", "md5", "MD5", "sha1", "SHA", "crc32", "CRC-32", "CRC32-IEEE", "sha3-256", "blake3", "sha_256", "x", "ab", "abc-def_ghi", "a234567890123456", "a2345678901234567", "1abc", "-abc", "k", "sm3"}
 	seps := []string{":", " = ", "=", ":", "  :  ", "：", " :", ": ", "\t=\t"}
 	files := []string{"", "file.bin", "a b c.zip", "x(y)z", "(nested)", strings.Repeat("n", 600)}
 	hexChars := "0123456789abcdefABCDEF"
@@ -190,13 +237,21 @@ func genRandomClipboardText(rng *rand.Rand) string {
 		case 0:
 			b.WriteString(algoNames[rng.Intn(len(algoNames))])
 			b.WriteString(seps[rng.Intn(len(seps))])
-			b.WriteString(randHex(28 + rng.Intn(40)))
+			if rng.Intn(4) == 0 {
+				b.WriteString(randHex(8))
+			} else {
+				b.WriteString(randHex(28 + rng.Intn(40)))
+			}
 		case 1:
 			b.WriteString(algoNames[rng.Intn(len(algoNames))])
 			b.WriteString(" (")
 			b.WriteString(files[rng.Intn(len(files))])
 			b.WriteString(") = ")
-			b.WriteString(randHex(32 + rng.Intn(20)))
+			if rng.Intn(4) == 0 {
+				b.WriteString(randHex(8))
+			} else {
+				b.WriteString(randHex(32 + rng.Intn(20)))
+			}
 		case 2:
 			b.WriteString(randNoise(rng.Intn(20)))
 		case 3:
@@ -240,10 +295,18 @@ func TestParseMatchesReference(t *testing.T) {
 func FuzzParseClipboard(f *testing.F) {
 	f.Add("sha256:" + strings.Repeat("ab", 32))
 	f.Add("SHA256 (file.bin) = " + strings.Repeat("cd", 32))
+	f.Add("crc32:" + crc32Hello)
+	f.Add("CRC32 (firmware.bin) = af083b2d")
 	f.Add("")
 	f.Fuzz(func(t *testing.T, s string) {
 		got := Parse(s)
 		for _, c := range got {
+			if c.Algo == "CRC32" {
+				if len(c.Hex) != 8 {
+					t.Fatalf("bad CRC32 hex len %d", len(c.Hex))
+				}
+				continue
+			}
 			if len(c.Hex) < 32 || len(c.Hex) > 128 {
 				t.Fatalf("bad hex len %d", len(c.Hex))
 			}

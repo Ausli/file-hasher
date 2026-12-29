@@ -6,6 +6,8 @@ import (
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/hex"
+	"fmt"
+	"hash/crc32"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +23,7 @@ const (
 	sha256Hello = "A948904F2F0F479B8F8197694B30184B0D2ED1C1CD2A1EC0FB85D299A192A447"
 	sha384Hello = "6B3B69FF0A404F28D75E98A066D3FC64FFFD9940870CC68BECE28545B9A75086B343D7A1366838083E4B8F3CA6FD3C80"
 	sha512Hello = "DB3974A97F2407B7CAE1AE637C0030687A11913274D578492558E39C16C017DE84EACDC8C62FE34EE4E12B4B1428817F09B6A2760C3F8A664CEAE94D2434A593"
+	crc32Hello  = "AF083B2D"
 )
 
 func TestNormalizeAlgorithms(t *testing.T) {
@@ -41,6 +44,13 @@ func TestNormalizeAlgorithms(t *testing.T) {
 	}
 	if strings.Join(got, ",") != "SHA224,SHA384,SHA512" {
 		t.Fatalf("got %v", got)
+	}
+	got, err = hashing.NormalizeAlgorithmList([]string{"crc32, CRC-32-IEEE"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, ",") != "CRC32" {
+		t.Fatalf("got %v, want [CRC32]", got)
 	}
 	if _, err := hashing.NormalizeAlgorithmList([]string{" , "}); err == nil {
 		t.Fatal("expected error for empty algorithm list")
@@ -75,6 +85,14 @@ func TestParseArgs(t *testing.T) {
 		t.Fatal(err)
 	}
 	if opts.file != "x.bin" || opts.chunkBytes != 1<<20 || strings.Join(opts.algorithms, ",") != "MD5" {
+		t.Fatalf("unexpected options: %+v", opts)
+	}
+
+	opts, err = parseArgs([]string{"x.bin", "-a", "crc32"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.file != "x.bin" || strings.Join(opts.algorithms, ",") != "CRC32" {
 		t.Fatalf("unexpected options: %+v", opts)
 	}
 
@@ -124,6 +142,7 @@ func TestComputeHashesKnownVectors(t *testing.T) {
 		"SHA256": sha256Hello,
 		"SHA384": sha384Hello,
 		"SHA512": sha512Hello,
+		"CRC32":  crc32Hello,
 	}
 	if len(results) != len(want) {
 		t.Fatalf("got %d results, want %d", len(results), len(want))
@@ -141,12 +160,13 @@ func TestComputeHashesKnownVectors(t *testing.T) {
 	if err := os.WriteFile(empty, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	results, err = computeHashes(empty, []string{"MD5", "SHA256", "SHA512"}, 1024, hashing.NewStdState)
+	results, err = computeHashes(empty, []string{"MD5", "CRC32", "SHA256", "SHA512"}, 1024, hashing.NewStdState)
 	if err != nil {
 		t.Fatal(err)
 	}
 	emptyWant := map[string]string{
 		"MD5":    "D41D8CD98F00B204E9800998ECF8427E",
+		"CRC32":  "00000000",
 		"SHA256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
 		"SHA512": "CF83E1357EEFB8BDF1542850D66D8007D620E4050B5715DC83F4A921D36CE9CE47D0D13C5D85F2B0FF8318D2877EEC2F63B931BD47417A81A538327AF927DA3E",
 	}
@@ -186,6 +206,7 @@ func TestComputeHashesChunkBoundaries(t *testing.T) {
 		"SHA256": strings.ToUpper(hex.EncodeToString(s256[:])),
 		"SHA384": strings.ToUpper(hex.EncodeToString(s384[:])),
 		"SHA512": strings.ToUpper(hex.EncodeToString(s512[:])),
+		"CRC32":  fmt.Sprintf("%08X", crc32.ChecksumIEEE(data)),
 	}
 	for _, r := range results {
 		if r.err != nil {

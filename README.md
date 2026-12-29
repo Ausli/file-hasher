@@ -25,10 +25,10 @@
 
 ## 特性
 
-- 🎯 **默认三算法**：MD5、SHA256、SHA512；`-a` 可选 SHA1、SHA224、SHA384
+- 🎯 **默认三算法**：MD5、SHA256、SHA512；`-a` 可选 SHA1、SHA224、SHA384、CRC32（IEEE，非加密校验）
 - ⚡ **单次读盘、多算法并行**：一次顺序读盘同时喂给所有算法，读盘与计算重叠，大文件不反复读盘
 - 📋 **剪贴板自动比对**：读取剪贴板里的文本哈希并逐项比对，一致的算法整行高亮并标注 `✅ 与剪贴板一致`
-  - 支持 `sha256:37b7…`、`sha256 = 37b7…`、`SHA-512：37b7…`、`SHA256 (文件名) = 37b7…`、裸十六进制、`sha256sum` 输出行
+  - 支持 `sha256:37b7…`、`sha256 = 37b7…`、`SHA-512：37b7…`、`SHA256 (文件名) = 37b7…`、`crc32:1a2b3c4d`、裸十六进制、`sha256sum` 输出行
   - 剪贴板里出现了未计算的算法（如 `sha1:…`）时自动补算
   - 剪贴板是图片 / 文件或没有识别到哈希时只提示一句，不影响正常输出
 - 🚀 **自动选择最快的哈希实现**（不依赖外部 OpenSSL DLL，Windows / Linux / macOS 行为一致）
@@ -105,6 +105,7 @@ file-hasher <文件路径> [选项]
 file-hasher setup.exe                              # 默认 MD5 + SHA256 + SHA512，并对比剪贴板
 file-hasher -FilePath "D:\downloads\setup.exe"     # 命名参数写法
 file-hasher setup.exe -a MD5,SHA1,SHA224,SHA256,SHA384,SHA512
+file-hasher firmware.bin -a CRC32                  # 只算 CRC32（IEEE，非加密校验）
 file-hasher setup.exe -a SHA256 -nopause
 ```
 
@@ -142,8 +143,12 @@ SHA512  : DB3974A97F2407B7CAE1AE637C003068...
 | 算法前缀 + 冒号 / 等号 | `sha256:37b7e169…`、`SHA256 = 37b7e169…`、`SHA-512：37b7…` |
 | 夹在句子里的算法前缀 | `校验值 sha256:37b7e169… 请核对` |
 | BSD / OpenSSL 风格 | `SHA256 (setup.exe) = 37b7e169…` |
+| CRC32（必须带算法前缀） | `crc32:1a2b3c4d`、`CRC-32 = 1A2B3C4D`、`CRC32 (firmware.bin) = 1a2b3c4d`（IEEE，8 位十六进制） |
 | 裸十六进制 | `37b7e169…`（按长度判断：32=MD5、40=SHA1、56=SHA224、64=SHA256、96=SHA384、128=SHA512） |
 | `sha256sum` 输出行 | `37b7e169…  setup.exe` |
+
+> [!NOTE]
+> CRC32 使用 IEEE 802.3（与 zlib / PKZIP 相同的算法，非加密校验，仅用于完整性检查）；只识别带算法前缀的 8 位十六进制，裸 8 位十六进制不会被识别，以免在普通文本里误报。
 
 比对结果：
 
@@ -192,7 +197,7 @@ file-hasher-gui.exe setup.exe -noclipboard                      # 不读剪贴�
 :: 常规（默认）：菜单显示「查看文件哈希（常规）」，计算 MD5 + SHA256 + SHA512 并对比剪贴板
 file-hasher.exe -install-menu
 
-:: 全部：菜单显示「查看文件哈希（全部）」，计算 MD5 + SHA1 + SHA224 + SHA256 + SHA384 + SHA512
+:: 全部：菜单显示「查看文件哈希（全部）」，计算 MD5 + SHA1 + SHA224 + SHA256 + SHA384 + SHA512 + CRC32
 file-hasher.exe -install-menu all
 
 :: 移除菜单项

@@ -25,10 +25,10 @@ Computes MD5 + SHA256 + SHA512 by default · Matches hashes from your clipboard 
 
 ## Features
 
-- 🎯 **Three algorithms by default**: MD5, SHA256 and SHA512; `-a` also supports SHA1, SHA224 and SHA384
+- 🎯 **Three algorithms by default**: MD5, SHA256 and SHA512; `-a` also supports SHA1, SHA224, SHA384 and CRC32 (IEEE, non-cryptographic checksum)
 - ⚡ **Read once, hash in parallel**: one sequential read feeds every algorithm at once, overlapping disk I/O with hashing — large files are never re-read
 - 📋 **Clipboard matching**: reads text hashes from the clipboard and compares them one by one; matching algorithms get the whole row highlighted and tagged `✅ 与剪贴板一致` (matches clipboard)
-  - Understands `sha256:37b7…`, `sha256 = 37b7…`, `SHA-512：37b7…`, `SHA256 (filename) = 37b7…`, bare hex, and `sha256sum` output lines
+  - Understands `sha256:37b7…`, `sha256 = 37b7…`, `SHA-512：37b7…`, `SHA256 (filename) = 37b7…`, `crc32:1a2b3c4d`, bare hex, and `sha256sum` output lines
   - Computes missing algorithms automatically if the clipboard mentions one that wasn't requested (e.g. `sha1:…`)
   - If the clipboard holds an image / file or no hash is recognized, it just prints a one-line notice without affecting normal output
 - 🚀 **Automatically picks the fastest hash implementation** (no external OpenSSL DLL; consistent behavior on Windows / Linux / macOS)
@@ -105,6 +105,7 @@ file-hasher <file> [options]
 file-hasher setup.exe                              # default MD5 + SHA256 + SHA512, matched against the clipboard
 file-hasher -FilePath "D:\downloads\setup.exe"     # named-argument style
 file-hasher setup.exe -a MD5,SHA1,SHA224,SHA256,SHA384,SHA512
+file-hasher firmware.bin -a CRC32                  # CRC32 (IEEE) only — non-cryptographic checksum
 file-hasher setup.exe -a SHA256 -nopause
 ```
 
@@ -142,8 +143,12 @@ On startup the tool reads **text** from the clipboard (images / files and other 
 | Algorithm prefix + colon / equals sign | `sha256:37b7e169…`, `SHA256 = 37b7e169…`, `SHA-512：37b7…` |
 | Algorithm prefix inside a sentence | `校验值 sha256:37b7e169… 请核对` |
 | BSD / OpenSSL style | `SHA256 (setup.exe) = 37b7e169…` |
+| CRC32 (algorithm prefix required) | `crc32:1a2b3c4d`, `CRC-32 = 1A2B3C4D`, `CRC32 (firmware.bin) = 1a2b3c4d` (IEEE, 8 hex digits) |
 | Bare hexadecimal | `37b7e169…` (inferred from length: 32=MD5, 40=SHA1, 56=SHA224, 64=SHA256, 96=SHA384, 128=SHA512) |
 | `sha256sum` output line | `37b7e169…  setup.exe` |
+
+> [!NOTE]
+> CRC32 is IEEE 802.3 (the same algorithm as zlib / PKZIP; a non-cryptographic checksum for integrity checks only). Only the prefixed 8-digit form is recognized — bare 8-digit hex is ignored to avoid false positives in ordinary text.
 
 Results:
 
@@ -192,7 +197,7 @@ The tool comes with a menu installer (writes to the current user registry `HKCU\
 :: Regular (default): menu shows "查看文件哈希（常规）" — MD5 + SHA256 + SHA512, matched against the clipboard
 file-hasher.exe -install-menu
 
-:: All: menu shows "查看文件哈希（全部）" — MD5 + SHA1 + SHA224 + SHA256 + SHA384 + SHA512
+:: All: menu shows "查看文件哈希（全部）" — MD5 + SHA1 + SHA224 + SHA256 + SHA384 + SHA512 + CRC32
 file-hasher.exe -install-menu all
 
 :: Remove the menu entry
