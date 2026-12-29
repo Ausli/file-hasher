@@ -1,4 +1,8 @@
 <p align="center">
+  <b>简体中文</b> · <a href="README.en.md">English</a>
+</p>
+
+<p align="center">
   <img src="docs/banner.svg" alt="file-hasher — 轻量、快速、跨平台的文件哈希校验工具" width="880">
 </p>
 
@@ -37,7 +41,7 @@
 
 ## 快速开始
 
-到 [Releases](https://github.com/Ausli/file-hasher/releases/latest) 下载对应平台的压缩包，解压即用（压缩包内附 `README.md` 与 `LICENSE`）：
+到 [Releases](https://github.com/Ausli/file-hasher/releases/latest) 下载对应平台的压缩包，解压即用（压缩包内附 `README.md`、`README.en.md` 与 `LICENSE`）：
 
 | 平台 | 架构 | 文件名 |
 |:---:|:---:|:---|
