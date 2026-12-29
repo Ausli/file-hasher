@@ -89,7 +89,7 @@ go test -tags benchsha256 -run TestBenchSHA256 -v ./internal/hashing
 
 - **推 `main` / PR**（`*.go`、`*.s`、`go.mod`、`go.sum` 或工作流文件变化时触发）：
   - `test-windows`：`windows-latest`（x64）上 `go vet` + 单元测试 + 冒烟测试（核对 `hello world\n` 的 MD5/SHA256/SHA512、`-FilePath` 写法、文件不存在时返回非 0）；同时构建图形版 `file-hasher-gui.exe`（`-H=windowsgui`）
-  - `test-unix`：每个架构各测一个最新版——`ubuntu-latest`（amd64）、`ubuntu-24.04-arm`（arm64）、`macos-latest`（Apple Silicon）、`macos-26-intel`（Intel）上同样的 `go vet` + 单元测试 + 冒烟测试
+  - `test-unix`：每个架构各测一个最新版——`ubuntu-latest`（amd64）、`ubuntu-24.04-arm`（arm64）、`macos-26-intel`（Intel）上同样的 `go vet` + 单元测试 + 冒烟测试；macOS Apple Silicon 的 `macos-latest` 因托管 runner 近期经常无法分配，暂时从矩阵移除，等 GitHub 官方扩容后再加回
   - `test-race`：`go test -race ./...`
   - `test-purego`：`go vet/test -tags purego ./...` + 纯 Go 回退二进制冒烟
   - 生成器一致性（`test-unix` 的 `ubuntu-latest` 一步）：`go run ./tools/genbench` 后 `git diff --exit-code internal/hashing/sha256_avx2_bench_amd64.s`，保证基准变体汇编与生成器同步
