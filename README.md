@@ -38,7 +38,7 @@
 
 ### 下载预编译版本
 
-到 [Releases](https://github.com/Ausli/file-hasher/releases/latest) 下载对应平台的压缩包，解压即用（压缩包内附 `README.md`、`LICENSE` 与 `docs/`）：
+到 [Releases](https://github.com/Ausli/file-hasher/releases/latest) 下载对应平台的压缩包，解压即用（压缩包内附 `README.md` 与 `LICENSE`）：
 
 | 平台 | 架构 | 文件名 |
 |---|---|---|

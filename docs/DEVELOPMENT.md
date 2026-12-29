@@ -101,7 +101,7 @@ go test -tags benchsha256 -run TestBenchSHA256 -v ./internal/hashing
 - **缓存**：通过 `actions/setup-go` 缓存 Go 模块与构建缓存（以 `go.mod` 为缓存键）
 - **推送 `v*` 标签**：
   - Windows 测试一通过，先发布 **pre-release**（仅含 Windows 版本），即使其余平台排队 / 失败也能先拿到可用版本
-  - 全部测试（含 race / purego / GOAMD64 / QEMU / fuzz）与 5 个平台产物构建全部通过后，自动打包（Windows `.zip`，Linux / macOS `.tar.gz`，均附 README / LICENSE / `docs/`）、生成 `SHA256SUMS`，并用完整正式版**覆盖**之前的 pre-release
+  - 全部测试（含 race / purego / GOAMD64 / QEMU / fuzz）与 5 个平台产物构建全部通过后，自动打包（Windows `.zip`，Linux / macOS `.tar.gz`，均附 README / LICENSE）、生成 `SHA256SUMS`，并用完整正式版**覆盖**之前的 pre-release
 
 ## 许可证与第三方代码
 
