@@ -53,11 +53,41 @@ type chunkBuf struct {
 	refs atomic.Int32
 }
 
+const defaultReadBufCount = 4
+
+// readBufferPlan 返回读缓冲池的块大小与块数：
+//   - fileSize < 0 表示文件大小未知，退回默认 chunkSize × 4 块；
+//   - 文件不足一块时块大小缩为 max(fileSize, 1) 且只用 1 块；
+//   - 文件不足 4 块时块数按总块数减少（1..4），避免白分配/清零 16 MB。
+func readBufferPlan(fileSize int64, chunkSize int) (bufSize, bufCount int) {
+	bufSize = chunkSize
+	bufCount = defaultReadBufCount
+	if fileSize < 0 {
+		return
+	}
+	if fileSize < int64(bufSize) {
+		bufSize = int(fileSize)
+		if bufSize < 1 {
+			bufSize = 1
+		}
+	}
+	chunks := (fileSize + int64(bufSize) - 1) / int64(bufSize)
+	if chunks < 1 {
+		chunks = 1
+	}
+	if chunks < int64(bufCount) {
+		bufCount = int(chunks)
+	}
+	return
+}
+
 // computeHashes 单读线程 + 每算法一个工作线程：
 // 读线程每读满一块就把同一份数据发给所有工作线程，再读下一块；
 // 工作线程各自消费通道（容量 2，读线程最多领先约 2 块，内存有界）。
-// 读缓冲用固定数量的块循环复用（refs 引用计数，归零回池），避免每块 4 MB 的反复分配与清零。
-func computeHashes(path string, names []string, chunkSize int, newState func(string) (hashState, error)) ([]algResult, error) {
+// fileSize < 0 表示大小未知（退回默认 4 块 × chunkSize）；
+// 已知大小时按需缩小缓冲块大小与块数，小文件不再白分配/清零数倍于文件的缓冲。
+// 读缓冲循环复用（refs 引用计数，归零回池），不再每块重复分配与清零。
+func computeHashes(path string, fileSize int64, names []string, chunkSize int, newState func(string) (hashState, error)) ([]algResult, error) {
 	if chunkSize <= 0 {
 		return nil, fmt.Errorf("无效的缓冲大小: %d", chunkSize)
 	}
@@ -85,11 +115,12 @@ func computeHashes(path string, names []string, chunkSize int, newState func(str
 		states = append(states, st)
 	}
 
-	// 读缓冲池：块数 = 通道容量 2 + 正在处理 1 + 正在读 1，读线程不会因为缺缓冲而空等。
-	bufCount := 4
+	// 读缓冲池：默认 4 块（通道容量 2 + 正在处理 1 + 正在读 1，读线程不会因为缺缓冲而空等）；
+	// 已知 fileSize 时按需裁剪块大小与块数。
+	bufSize, bufCount := readBufferPlan(fileSize, chunkSize)
 	freeBufs := make(chan *chunkBuf, bufCount)
 	for i := 0; i < bufCount; i++ {
-		freeBufs <- &chunkBuf{buf: make([]byte, chunkSize)}
+		freeBufs <- &chunkBuf{buf: make([]byte, bufSize)}
 	}
 
 	workers := make([]*worker, 0, len(names))

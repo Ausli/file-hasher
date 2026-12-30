@@ -50,7 +50,7 @@ func doWork(opts *options, start time.Time) int {
 
 	// 执行哈希计算
 	printLine(styleCyan, fmt.Sprintf("🔍 开始计算哈希值（%s）...\n", strings.Join(opts.algorithms, "、")))
-	results, readErr := computeHashes(absPath, opts.algorithms, opts.chunkBytes, newStateFactory())
+	results, readErr := computeHashes(absPath, info.Size(), opts.algorithms, opts.chunkBytes, newStateFactory())
 	if readErr != nil {
 		printLine(styleRed, fmt.Sprintf("\n[错误] 读取文件失败: %s", readErr.Error()))
 		return 1

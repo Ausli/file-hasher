@@ -131,7 +131,7 @@ func TestComputeHashesKnownVectors(t *testing.T) {
 	if err := os.WriteFile(hello, []byte("hello world\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	results, err := computeHashes(hello, hashing.Algorithms(), 4<<20, hashing.NewStdState)
+	results, err := computeHashes(hello, int64(len("hello world\n")), hashing.Algorithms(), 4<<20, hashing.NewStdState)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestComputeHashesKnownVectors(t *testing.T) {
 	if err := os.WriteFile(empty, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	results, err = computeHashes(empty, []string{"MD5", "CRC32", "SHA256", "SHA512"}, 1024, hashing.NewStdState)
+	results, err = computeHashes(empty, 0, []string{"MD5", "CRC32", "SHA256", "SHA512"}, 1024, hashing.NewStdState)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +189,7 @@ func TestComputeHashesChunkBoundaries(t *testing.T) {
 	if err := os.WriteFile(p, data, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	results, err := computeHashes(p, hashing.Algorithms(), 4093, hashing.NewStdState)
+	results, err := computeHashes(p, int64(len(data)), hashing.Algorithms(), 4093, hashing.NewStdState)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,8 +219,38 @@ func TestComputeHashesChunkBoundaries(t *testing.T) {
 }
 
 func TestComputeHashesMissingFile(t *testing.T) {
-	if _, err := computeHashes(filepath.Join(t.TempDir(), "no-such-file"), []string{"MD5"}, 1024, hashing.NewStdState); err == nil {
+	if _, err := computeHashes(filepath.Join(t.TempDir(), "no-such-file"), -1, []string{"MD5"}, 1024, hashing.NewStdState); err == nil {
 		t.Fatal("expected error for missing file")
+	}
+}
+
+func TestReadBufferPlan(t *testing.T) {
+	const chunk = 4 << 20
+	cases := []struct {
+		name      string
+		size      int64
+		chunk     int
+		wantSize  int
+		wantCount int
+	}{
+		{"unknown", -1, 4096, 4096, 4},
+		{"unknown-default", -1, chunk, chunk, 4},
+		{"empty", 0, 4096, 1, 1},
+		{"one-byte", 1, 4096, 1, 1},
+		{"small", 100, 4096, 100, 1},
+		{"exact-chunk", 4096, 4096, 4096, 1},
+		{"chunk-plus-one", 4097, 4096, 4096, 2},
+		{"two-chunks", 2 * 4096, 4096, 4096, 2},
+		{"three-chunks", 3 * 4096, 4096, 4096, 3},
+		{"four-chunks", 4 * 4096, 4096, 4096, 4},
+		{"five-chunks", 5 * 4096, 4096, 4096, 4},
+	}
+	for _, tc := range cases {
+		gotSize, gotCount := readBufferPlan(tc.size, tc.chunk)
+		if gotSize != tc.wantSize || gotCount != tc.wantCount {
+			t.Errorf("%s: readBufferPlan(%d, %d) = (%d, %d), want (%d, %d)",
+				tc.name, tc.size, tc.chunk, gotSize, gotCount, tc.wantSize, tc.wantCount)
+		}
 	}
 }
 

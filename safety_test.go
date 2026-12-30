@@ -63,7 +63,7 @@ func TestComputeHashesFailingWorker(t *testing.T) {
 	var err error
 	done := make(chan struct{})
 	go func() {
-		results, err = computeHashes(path, []string{"FAIL3", "OK", "FAIL1"}, 4<<10, func(name string) (hashState, error) {
+		results, err = computeHashes(path, int64(len(data)), []string{"FAIL3", "OK", "FAIL1"}, 4<<10, func(name string) (hashState, error) {
 			switch name {
 			case "FAIL3":
 				return &failingState{failAt: 3, h: sha256.New()}, nil
@@ -96,7 +96,7 @@ func TestComputeHashesFailingWorker(t *testing.T) {
 		t.Error("FAIL1 should have error")
 	}
 	// 故障之后再跑一次正常任务，确认缓冲池/通道状态没有被污染
-	res, err := computeHashes(path, []string{"SHA256"}, 4<<10, hashing.NewState)
+	res, err := computeHashes(path, int64(len(data)), []string{"SHA256"}, 4<<10, hashing.NewState)
 	if err != nil || len(res) != 1 || res[0].err != nil || res[0].hex != want {
 		t.Fatalf("after failure run: %+v err=%v", res, err)
 	}
@@ -136,7 +136,7 @@ func TestComputeHashesSmallChunksSlowWorker(t *testing.T) {
 	var res []algResult
 	var err error
 	go func() {
-		res, err = computeHashes(path, []string{"SLOW", "FAST"}, 61, func(name string) (hashState, error) {
+		res, err = computeHashes(path, int64(len(data)), []string{"SLOW", "FAST"}, 61, func(name string) (hashState, error) {
 			if name == "SLOW" {
 				return &slowState{h: sha256.New(), delay: 20 * time.Microsecond}, nil
 			}
@@ -171,7 +171,7 @@ func TestComputeHashesNoLeaks(t *testing.T) {
 	}
 
 	// 预热
-	if _, err := computeHashes(path, []string{"MD5", "SHA256", "SHA512"}, 64<<10, hashing.NewState); err != nil {
+	if _, err := computeHashes(path, int64(len(data)), []string{"MD5", "SHA256", "SHA512"}, 64<<10, hashing.NewState); err != nil {
 		t.Fatal(err)
 	}
 	runtime.GC()
@@ -182,19 +182,19 @@ func TestComputeHashesNoLeaks(t *testing.T) {
 
 	badFactory := func(string) (hashState, error) { return nil, fmt.Errorf("injected create error") }
 	for i := 0; i < 100; i++ {
-		if _, err := computeHashes(path, []string{"MD5", "SHA256", "SHA512"}, 64<<10, hashing.NewState); err != nil {
+		if _, err := computeHashes(path, int64(len(data)), []string{"MD5", "SHA256", "SHA512"}, 64<<10, hashing.NewState); err != nil {
 			t.Fatal(err)
 		}
 		// 错误路径：状态创建失败
-		if _, err := computeHashes(path, []string{"BOGUS", "SHA256"}, 64<<10, badFactory); err == nil {
+		if _, err := computeHashes(path, int64(len(data)), []string{"BOGUS", "SHA256"}, 64<<10, badFactory); err == nil {
 			t.Fatal("expected create error")
 		}
 		// 错误路径：文件不存在
-		if _, err := computeHashes(filepath.Join(dir, "nope.bin"), []string{"SHA256"}, 64<<10, hashing.NewState); err == nil {
+		if _, err := computeHashes(filepath.Join(dir, "nope.bin"), -1, []string{"SHA256"}, 64<<10, hashing.NewState); err == nil {
 			t.Fatal("expected open error")
 		}
 		// 错误路径：路径是目录
-		_, _ = computeHashes(dir, []string{"SHA256"}, 64<<10, hashing.NewState)
+		_, _ = computeHashes(dir, -1, []string{"SHA256"}, 64<<10, hashing.NewState)
 	}
 	time.Sleep(100 * time.Millisecond)
 	runtime.GC()
@@ -225,7 +225,7 @@ func TestComputeHashesConcurrent(t *testing.T) {
 		t.Fatal(err)
 	}
 	algs := []string{"MD5", "SHA256", "SHA512"}
-	want, err := computeHashes(path, algs, 64<<10, hashing.NewStdState)
+	want, err := computeHashes(path, int64(len(data)), algs, 64<<10, hashing.NewStdState)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +247,7 @@ func TestComputeHashesConcurrent(t *testing.T) {
 				if (g+i)%2 == 0 {
 					factory = hashing.NewStdState
 				}
-				res, err := computeHashes(path, algs, chunk, factory)
+				res, err := computeHashes(path, int64(len(data)), algs, chunk, factory)
 				if err != nil {
 					errCh <- fmt.Sprintf("g=%d i=%d err=%v", g, i, err)
 					return
@@ -279,7 +279,7 @@ func TestComputeHashesInvalidChunkSize(t *testing.T) {
 	for _, cs := range []int{0, -1, -4096} {
 		done := make(chan error, 1)
 		go func(cs int) {
-			_, err := computeHashes(path, []string{"SHA256"}, cs, hashing.NewStdState)
+			_, err := computeHashes(path, 5, []string{"SHA256"}, cs, hashing.NewStdState)
 			done <- err
 		}(cs)
 		select {
@@ -332,11 +332,11 @@ func TestComputeHashesNativeMatchesStdlib(t *testing.T) {
 	if err := os.WriteFile(p, data, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got, err := computeHashes(p, hashing.Algorithms(), 256<<10, hashing.NewState)
+	got, err := computeHashes(p, int64(len(data)), hashing.Algorithms(), 256<<10, hashing.NewState)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := computeHashes(p, hashing.Algorithms(), 256<<10, hashing.NewStdState)
+	want, err := computeHashes(p, int64(len(data)), hashing.Algorithms(), 256<<10, hashing.NewStdState)
 	if err != nil {
 		t.Fatal(err)
 	}
