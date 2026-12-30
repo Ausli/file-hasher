@@ -1,9 +1,9 @@
-# 实验分支 `exp/sha2-avx2-opt` 封存状态与待办
+# SHA-2 AVX2 与端到端优化归档（原 exp/sha2-avx2-opt）
 
 > 封存日期：2026-12-29（北京时间）
 > 最后更新：2026-12-30（P1、P2、P3 完成，合并前文档/审计/测试收尾完成）
 > 分支基线：`b996d55`（本文档提交只增加文档）；基线 `main` 为 `2b992a1`
-> 状态：**第一轮优化与基准尺子已落地并封存，尚未合并 `main`**；旧实验分支 `exp/sha2-avx2` 已并入 `main` 并已于 2026-12-30 删除（结论见 `main` 的 `docs/DEVELOPMENT.md`，原始 CI 基准输出归档在 `bench-results` 分支）；P1（`compute.go` 争用实验，§5.1）、P2（小文件/CLI 端到端验证，§5.2）与 P3（汇编对齐收尾，§5.3）均已完成。
+> 状态：**已合入 `main` 并归档**（整理后的 5 个目标提交见 §2，随 `v1.3.2` 发布）；原实验分支 `exp/sha2-avx2-opt` 已删除，本地留有备份分支 `backup/exp-sha2-avx2-opt-20261230`，旧实验分支 `exp/sha2-avx2` 本地仍存在；结论见 `main` 的 `docs/DEVELOPMENT.md`，原始 CI 基准输出归档在 `bench-results` 分支。**本文档仅作优化过程与负优化避坑归档，不再维护待办**；P1（`compute.go` 争用实验，§5.1）、P2（小文件/CLI 端到端验证，§5.2）与 P3（汇编对齐收尾，§5.3）均已完成。
 
 ## 1. 结论速览
 
@@ -16,9 +16,11 @@
   - `app.go` 剪贴板读取/解析与哈希计算并发，剪贴板含未预置算法时再补算；
   - `BenchmarkComputeHashes` 默认跑 64 MiB / 256 MiB 两档 × single-sha256/default3 × hot/cold；
   - `bench/openssl_bench.c` 支持 `sha256|sha384|sha512|md5`，Go 侧新增 SHA-384/SHA-512/MD5 ABCCBA 25 轮配对基准。
-- **后续重点**：P1、P2、P3 已完成（§5.1 维持默认参数；§5.2 验证 `fileSize` 裁剪与剪贴板并发；§5.3 三处 `PCALIGN $32` 收尾 JCC Erratum）；下一步为更远期的 P4（AVX-512VL / SHA-512 ISA 扩展）与合并前 P5 清单；见 §5。
+- **后续重点**：P1–P3 已完成并归档（§5.1 维持默认参数；§5.2 验证 `fileSize` 裁剪与剪贴板并发；§5.3 三处 `PCALIGN $32` 收尾 JCC Erratum）；P4（AVX-512VL / SHA-512 ISA 扩展）暂不做（仅作备选归档，见 §5.4）；P5 收尾见 §5.5。
 
 ## 2. 分支提交与最终代码状态
+
+说明：下表保留为 `exp/sha2-avx2-opt` 实验过程记录（供 §5 历史提交引用；删除原实验分支后旧哈希可能不在 `main` 上）。整理合入 `main` 的 5 个目标提交（按时间顺序）：`d14d083`（SHA-256/512 AVX2 汇编优化与 PCALIGN）、`374f19f`（按 fileSize 裁剪读缓冲池）、`c4e40a6`（剪贴板并发与缺失算法补算）、`a15797a`（基准设施与 CI 工作流）、`3ab0056`（文档与 P5 清单）。
 
 提交列表（`main..HEAD`，按时间顺序）：
 
@@ -94,7 +96,7 @@
 5. **分支历史包含实验性 ADD 提交与回退提交**（`1c981ab`/`e9f297e` → `097fe73`）；合并 `main` 前可考虑 squash/reorder 成干净提交，或保留历史并在 merge commit 说明。
 6. `docs/DEVELOPMENT.md` 的表格仍是 i5-9300H + OpenSSL 4.1.1 基线；已在性能表补 CI 多 CPU 实测表（Zen 3/4、Xeon）并链接本文档。
 
-## 5. 待做项（Backlog）
+## 5. 优化记录与归档状态
 
 ### 5.1 P1：`compute.go` 多算法争用拆解（✅ 已完成 2026-12-30；结论：维持默认 `chunkSize=4MB` / 每算法通道容量 2 / 缓冲池 4 块，不内联、不启用读盘提示或 mmap）
 
@@ -172,20 +174,22 @@
 - **既存入口布局（非 P3 范围）**：复核顺带确认入口处 Go 自动插入的栈增长检查 `cmp+jbe` 在 Windows 产物为 `[22,32)`（结束于 32B 边界，按 Go 编译器 `>=` 口径属贴线），Linux 入口手写 `ANDQ $-64; JZ` 融合对为 `[30,40)` 跨界；两者每次压缩函数调用仅执行一次，本次未改。
 - `docs/DEVELOPMENT.md` 性能表已补 AMD Zen 3/4 与 Xeon 的 CI 实测（§3.1 数据）。
 
-### 5.4 P4：更高上限（另开分支）
+### 5.4 P4：更高上限（另开分支）（暂不做，仅作备选归档）
+
+> 受冷文件 I/O、默认三算法 MD5 墙与本地无 AVX-512/SHA-512 ISA 硬件限制，当前无计划实施。
 
 - **AVX-512VL（256-bit YMM）SHA-512**：`VPRORQ` + `VPTERNLOGQ $0x96`，针对 Xeon 8573C/6975P/8370C 与 Zen 4/5；单算 SHA-512 预计 +7–10%，但 `default3` 很快会撞上 MD5 墙（~625 MB/s），不要高估整体收益。
 - **SHA-512 ISA 扩展**（`vsha512rnds2`/`msg1`/`msg2`）：面向 Arrow Lake / Lunar Lake 的零依赖硬件路径翻译。
 - SHA-256 AVX-512VL 对无 SHA-NI 的 Skylake-X/Cascade Lake 作为备选。
 - MD5 已确认无需自写汇编（除非未来把 `default3` 瓶颈压到 MD5 才重新评估）。
 
-### 5.5 P5：合并 `main` 前清单
+### 5.5 P5：合并收尾清单（已归档）
 
-- [ ] 决定是否 squash/reorder 实验提交（去掉 ADD→LEA 往返噪音；待确认合并方式）；
+- [x] 决定是否 squash/reorder 实验提交：已整理为 5 个目标提交合入 `main`（`d14d083`、`374f19f`、`c4e40a6`、`a15797a`、`3ab0056`），去掉 ADD→LEA 往返噪音；
 - [x] 全部约束复跑：`go vet ./...`、`go test ./...`、`go test -run TestASM -v ./internal/hashing`、`go test -race ./...`、`go test -tags purego ./...`、`GOAMD64=v1/v2/v3`、linux/amd64 与 darwin/arm64 交叉构建（2026-12-30 本轮已全部通过）；
-- [ ] CI & Release 与 Bench 工作流绿（§5.3 的 Windows/Linux GNU objdump 与 ABCCBA 已在本地完成，见 §5.3；尚未推送/开 PR，未执行）；
+- [ ] CI & Release 与 Bench 工作流绿：`v1.3.2` tag 的 CI & Release 已通过；Bench 工作流改为手动触发后未核实，待在 GitHub Actions 查看（§5.3 的 Windows/Linux GNU objdump 与 ABCCBA 已在本地完成，见 §5.3）；
 - [x] 核对 `NOTICE`、汇编文件头、`docs/DEVELOPMENT.md` 与最终代码一致（2026-12-30 已补齐 `PCALIGN $32` 说明并切换 `bench-sha256.yml` 为仅手动触发）；
-- [x] 分支清理（2026-12-30）：`exp/sha2-avx2` 已删除；原 `bench-results-*` 四个分支已合并为单一 `bench-results` 分支（`linux-1/2/3.txt`、`windows-1.txt`）；`exp/sha2-avx2-opt` 合并后待删除。
+- [x] 分支清理（2026-12-30）：原 `exp/sha2-avx2-opt` 已删除，本地留有备份分支 `backup/exp-sha2-avx2-opt-20261230`；原 `bench-results-*` 四个分支已合并为单一 `bench-results` 分支（`linux-1/2/3.txt`、`windows-1.txt`）；旧实验分支 `exp/sha2-avx2` 本地仍存在（远端无）。
 
 ## 6. 常用命令
 
