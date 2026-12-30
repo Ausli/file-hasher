@@ -31,7 +31,19 @@
 //     并将 data_len 向下取整到 128 字节倍数（不足 128 字节直接返回，不读输入、不改 state），
 //     避免误传空/非对齐长度时越界读取；
 //   - 移位量/掩码立即数沿用 OpenSSL 原文的十进制写法，便于与上游生成文件逐指令对照；
-//     关键循环处加了分段注释。
+//     关键循环处加了分段注释；
+//   - 删除跳转到紧邻下一条指令的冗余 JMP（Go 汇编器会编码为 2 字节 eb 00）；
+//   - 窗口指针 SI 偏置 +256（块 A 首轮前执行 LEAQ 128(R13), SI）：循环内 W+K 读偏移
+//     由 256..360 变为 0..104（disp8），VMOVDQU 写偏移变为 -256..-160（disp32，写多 26 B）；
+//     读省 50 B，每 16 轮循环体净省 24 B；尾段偏移相应整体 -256，LEAQ 1152(SI), BP 改 896(SI), BP；
+//   - 轮函数保持 OpenSSL 原版的 240 条 LEAQ 0(dst)(src*1), dst（不改为 ADDQ）：
+//     单变量实测 ADD 版相对 OpenSSL 在 Zen 3 上为 SHA-512 −4.14%，回退 LEAQ 后
+//     翻正（+1.75%），故定案保留 LEAQ；SI 偏置 +256 与动态窗口
+//     对齐保留；原 Windows 专用 +10B 垫片随 ADDQ→LEAQ 回退一并去掉，回边位置已用
+//     GNU objdump 复核；
+//   - 块 A 结束后的 cmp+je（每 256 B 一次）前与外层回边 JBE 前各加 PCALIGN $32：
+//     前者使每 256 B 一次的 CMPQ+JE 融合对从 32B 边界开始，后者补偿其 +10 B 填充
+//     并把外层回边 JBE 拉回 32B 边界，Windows/Linux/macOS 布局一致且均不踏 JCC Erratum 跨界；
 
 #include "textflag.h"
 #include "funcdata.h"
@@ -237,7 +249,6 @@ TEXT ·sha512BlockAVX2(SB), $1408-32
 	MOVQ 40(DI), R9
 	MOVQ 48(DI), R10
 	MOVQ 56(DI), R11
-	JMP ossl_loop_avx2
 // 外层循环（OpenSSL .Loop_avx2）：每次处理 1~2 个 128 字节块。
 // YMM 低 128 位载入第一块、高 128 位载入第二块；只剩 1 块时 R12 指向 S 虚拟缓冲区，只计算低 lane。
 ossl_loop_avx2:
@@ -290,14 +301,13 @@ ossl_loop_avx2:
 	MOVQ R9, R12
 	ADDQ $256, BP
 	MOVQ SI, 24(SP)
-	LEAQ -128(R13), SI
-	JMP ossl_avx2_00_47
+	LEAQ 128(R13), SI // 窗口指针偏置 +256（此时 SI = S+128，循环头再 -128 得 S），热循环读偏移落入 disp8
 // 块 A 的前 64 轮（OpenSSL .Lavx2_00_47）：每次迭代 16 轮，由 K512 表末尾的零字节决定执行 4 次；
 // 每次 16 轮窗口指针下移 256 字节（第 8 轮前后各下移 128 字节）。
 ossl_avx2_00_47:
 	LEAQ -128(SI), SI
 	VPALIGNR $8, Y0, Y1, Y8
-	ADDQ 256(SI), R11
+	ADDQ 0(SI), R11
 	ANDQ R8, R12
 	RORXQ $41, R8, R13
 	VPALIGNR $8, Y4, Y5, Y11
@@ -335,7 +345,7 @@ ossl_avx2_00_47:
 	MOVQ R8, R12
 	VPSLLQ $3, Y7, Y10
 	VPADDQ Y8, Y0, Y0
-	ADDQ 264(SI), R10
+	ADDQ 8(SI), R10
 	ANDQ DX, R12
 	RORXQ $41, DX, R13
 	VPSRLQ $19, Y7, Y9
@@ -368,9 +378,9 @@ ossl_avx2_00_47:
 	XORQ R13, R14
 	LEAQ 0(R10)(R15*1), R10
 	MOVQ DX, R12
-	VMOVDQU Y10, 0(SI)
+	VMOVDQU Y10, -256(SI)
 	VPALIGNR $8, Y1, Y2, Y8
-	ADDQ 288(SI), R9
+	ADDQ 32(SI), R9
 	ANDQ CX, R12
 	RORXQ $41, CX, R13
 	VPALIGNR $8, Y5, Y6, Y11
@@ -408,7 +418,7 @@ ossl_avx2_00_47:
 	MOVQ CX, R12
 	VPSLLQ $3, Y0, Y10
 	VPADDQ Y8, Y1, Y1
-	ADDQ 296(SI), R8
+	ADDQ 40(SI), R8
 	ANDQ BX, R12
 	RORXQ $41, BX, R13
 	VPSRLQ $19, Y0, Y9
@@ -441,9 +451,9 @@ ossl_avx2_00_47:
 	XORQ R13, R14
 	LEAQ 0(R8)(R15*1), R8
 	MOVQ BX, R12
-	VMOVDQU Y10, 32(SI)
+	VMOVDQU Y10, -224(SI)
 	VPALIGNR $8, Y2, Y3, Y8
-	ADDQ 320(SI), DX
+	ADDQ 64(SI), DX
 	ANDQ AX, R12
 	RORXQ $41, AX, R13
 	VPALIGNR $8, Y6, Y7, Y11
@@ -481,7 +491,7 @@ ossl_avx2_00_47:
 	MOVQ AX, R12
 	VPSLLQ $3, Y1, Y10
 	VPADDQ Y8, Y2, Y2
-	ADDQ 328(SI), CX
+	ADDQ 72(SI), CX
 	ANDQ R11, R12
 	RORXQ $41, R11, R13
 	VPSRLQ $19, Y1, Y9
@@ -514,9 +524,9 @@ ossl_avx2_00_47:
 	XORQ R13, R14
 	LEAQ 0(CX)(R15*1), CX
 	MOVQ R11, R12
-	VMOVDQU Y10, 64(SI)
+	VMOVDQU Y10, -192(SI)
 	VPALIGNR $8, Y3, Y4, Y8
-	ADDQ 352(SI), BX
+	ADDQ 96(SI), BX
 	ANDQ R10, R12
 	RORXQ $41, R10, R13
 	VPALIGNR $8, Y7, Y0, Y11
@@ -554,7 +564,7 @@ ossl_avx2_00_47:
 	MOVQ R10, R12
 	VPSLLQ $3, Y2, Y10
 	VPADDQ Y8, Y3, Y3
-	ADDQ 360(SI), AX
+	ADDQ 104(SI), AX
 	ANDQ R9, R12
 	RORXQ $41, R9, R13
 	VPSRLQ $19, Y2, Y9
@@ -587,11 +597,11 @@ ossl_avx2_00_47:
 	XORQ R13, R14
 	LEAQ 0(AX)(R15*1), AX
 	MOVQ R9, R12
-	VMOVDQU Y10, 96(SI)
+	VMOVDQU Y10, -160(SI)
 	// 第 8 轮结束：窗口指针下移 128 字节
 	LEAQ -128(SI), SI
 	VPALIGNR $8, Y4, Y5, Y8
-	ADDQ 256(SI), R11
+	ADDQ 0(SI), R11
 	ANDQ R8, R12
 	RORXQ $41, R8, R13
 	VPALIGNR $8, Y0, Y1, Y11
@@ -629,7 +639,7 @@ ossl_avx2_00_47:
 	MOVQ R8, R12
 	VPSLLQ $3, Y3, Y10
 	VPADDQ Y8, Y4, Y4
-	ADDQ 264(SI), R10
+	ADDQ 8(SI), R10
 	ANDQ DX, R12
 	RORXQ $41, DX, R13
 	VPSRLQ $19, Y3, Y9
@@ -662,9 +672,9 @@ ossl_avx2_00_47:
 	XORQ R13, R14
 	LEAQ 0(R10)(R15*1), R10
 	MOVQ DX, R12
-	VMOVDQU Y10, 0(SI)
+	VMOVDQU Y10, -256(SI)
 	VPALIGNR $8, Y5, Y6, Y8
-	ADDQ 288(SI), R9
+	ADDQ 32(SI), R9
 	ANDQ CX, R12
 	RORXQ $41, CX, R13
 	VPALIGNR $8, Y1, Y2, Y11
@@ -702,7 +712,7 @@ ossl_avx2_00_47:
 	MOVQ CX, R12
 	VPSLLQ $3, Y4, Y10
 	VPADDQ Y8, Y5, Y5
-	ADDQ 296(SI), R8
+	ADDQ 40(SI), R8
 	ANDQ BX, R12
 	RORXQ $41, BX, R13
 	VPSRLQ $19, Y4, Y9
@@ -735,9 +745,9 @@ ossl_avx2_00_47:
 	XORQ R13, R14
 	LEAQ 0(R8)(R15*1), R8
 	MOVQ BX, R12
-	VMOVDQU Y10, 32(SI)
+	VMOVDQU Y10, -224(SI)
 	VPALIGNR $8, Y6, Y7, Y8
-	ADDQ 320(SI), DX
+	ADDQ 64(SI), DX
 	ANDQ AX, R12
 	RORXQ $41, AX, R13
 	VPALIGNR $8, Y2, Y3, Y11
@@ -775,7 +785,7 @@ ossl_avx2_00_47:
 	MOVQ AX, R12
 	VPSLLQ $3, Y5, Y10
 	VPADDQ Y8, Y6, Y6
-	ADDQ 328(SI), CX
+	ADDQ 72(SI), CX
 	ANDQ R11, R12
 	RORXQ $41, R11, R13
 	VPSRLQ $19, Y5, Y9
@@ -808,9 +818,9 @@ ossl_avx2_00_47:
 	XORQ R13, R14
 	LEAQ 0(CX)(R15*1), CX
 	MOVQ R11, R12
-	VMOVDQU Y10, 64(SI)
+	VMOVDQU Y10, -192(SI)
 	VPALIGNR $8, Y7, Y0, Y8
-	ADDQ 352(SI), BX
+	ADDQ 96(SI), BX
 	ANDQ R10, R12
 	RORXQ $41, R10, R13
 	VPALIGNR $8, Y3, Y4, Y11
@@ -848,7 +858,7 @@ ossl_avx2_00_47:
 	MOVQ R10, R12
 	VPSLLQ $3, Y6, Y10
 	VPADDQ Y8, Y7, Y7
-	ADDQ 360(SI), AX
+	ADDQ 104(SI), AX
 	ANDQ R9, R12
 	RORXQ $41, R9, R13
 	VPSRLQ $19, Y6, Y9
@@ -881,12 +891,12 @@ ossl_avx2_00_47:
 	XORQ R13, R14
 	LEAQ 0(AX)(R15*1), AX
 	MOVQ R9, R12
-	VMOVDQU Y10, 96(SI)
+	VMOVDQU Y10, -160(SI)
 	LEAQ 256(BP), BP
 	// 16 轮结束：K512 表走到末尾掩码（byte == 0）则结束 64 轮循环
 	CMPB -121(BP), $0
 	JNE ossl_avx2_00_47
-	ADDQ 128(SI), R11
+	ADDQ -128(SI), R11
 	ANDQ R8, R12
 	RORXQ $41, R8, R13
 	RORXQ $18, R8, R15
@@ -910,7 +920,7 @@ ossl_avx2_00_47:
 	XORQ R13, R14
 	LEAQ 0(R11)(DI*1), R11
 	MOVQ R8, R12
-	ADDQ 136(SI), R10
+	ADDQ -120(SI), R10
 	ANDQ DX, R12
 	RORXQ $41, DX, R13
 	RORXQ $18, DX, DI
@@ -934,7 +944,7 @@ ossl_avx2_00_47:
 	XORQ R13, R14
 	LEAQ 0(R10)(R15*1), R10
 	MOVQ DX, R12
-	ADDQ 160(SI), R9
+	ADDQ -96(SI), R9
 	ANDQ CX, R12
 	RORXQ $41, CX, R13
 	RORXQ $18, CX, R15
@@ -958,7 +968,7 @@ ossl_avx2_00_47:
 	XORQ R13, R14
 	LEAQ 0(R9)(DI*1), R9
 	MOVQ CX, R12
-	ADDQ 168(SI), R8
+	ADDQ -88(SI), R8
 	ANDQ BX, R12
 	RORXQ $41, BX, R13
 	RORXQ $18, BX, DI
@@ -982,7 +992,7 @@ ossl_avx2_00_47:
 	XORQ R13, R14
 	LEAQ 0(R8)(R15*1), R8
 	MOVQ BX, R12
-	ADDQ 192(SI), DX
+	ADDQ -64(SI), DX
 	ANDQ AX, R12
 	RORXQ $41, AX, R13
 	RORXQ $18, AX, R15
@@ -1006,7 +1016,7 @@ ossl_avx2_00_47:
 	XORQ R13, R14
 	LEAQ 0(DX)(DI*1), DX
 	MOVQ AX, R12
-	ADDQ 200(SI), CX
+	ADDQ -56(SI), CX
 	ANDQ R11, R12
 	RORXQ $41, R11, R13
 	RORXQ $18, R11, DI
@@ -1030,7 +1040,7 @@ ossl_avx2_00_47:
 	XORQ R13, R14
 	LEAQ 0(CX)(R15*1), CX
 	MOVQ R11, R12
-	ADDQ 224(SI), BX
+	ADDQ -32(SI), BX
 	ANDQ R10, R12
 	RORXQ $41, R10, R13
 	RORXQ $18, R10, R15
@@ -1054,7 +1064,7 @@ ossl_avx2_00_47:
 	XORQ R13, R14
 	LEAQ 0(BX)(DI*1), BX
 	MOVQ R10, R12
-	ADDQ 232(SI), AX
+	ADDQ -24(SI), AX
 	ANDQ R9, R12
 	RORXQ $41, R9, R13
 	RORXQ $18, R9, DI
@@ -1078,7 +1088,7 @@ ossl_avx2_00_47:
 	XORQ R13, R14
 	LEAQ 0(AX)(R15*1), AX
 	MOVQ R9, R12
-	ADDQ 0(SI), R11
+	ADDQ -256(SI), R11
 	ANDQ R8, R12
 	RORXQ $41, R8, R13
 	RORXQ $18, R8, R15
@@ -1102,7 +1112,7 @@ ossl_avx2_00_47:
 	XORQ R13, R14
 	LEAQ 0(R11)(DI*1), R11
 	MOVQ R8, R12
-	ADDQ 8(SI), R10
+	ADDQ -248(SI), R10
 	ANDQ DX, R12
 	RORXQ $41, DX, R13
 	RORXQ $18, DX, DI
@@ -1126,7 +1136,7 @@ ossl_avx2_00_47:
 	XORQ R13, R14
 	LEAQ 0(R10)(R15*1), R10
 	MOVQ DX, R12
-	ADDQ 32(SI), R9
+	ADDQ -224(SI), R9
 	ANDQ CX, R12
 	RORXQ $41, CX, R13
 	RORXQ $18, CX, R15
@@ -1150,7 +1160,7 @@ ossl_avx2_00_47:
 	XORQ R13, R14
 	LEAQ 0(R9)(DI*1), R9
 	MOVQ CX, R12
-	ADDQ 40(SI), R8
+	ADDQ -216(SI), R8
 	ANDQ BX, R12
 	RORXQ $41, BX, R13
 	RORXQ $18, BX, DI
@@ -1174,7 +1184,7 @@ ossl_avx2_00_47:
 	XORQ R13, R14
 	LEAQ 0(R8)(R15*1), R8
 	MOVQ BX, R12
-	ADDQ 64(SI), DX
+	ADDQ -192(SI), DX
 	ANDQ AX, R12
 	RORXQ $41, AX, R13
 	RORXQ $18, AX, R15
@@ -1198,7 +1208,7 @@ ossl_avx2_00_47:
 	XORQ R13, R14
 	LEAQ 0(DX)(DI*1), DX
 	MOVQ AX, R12
-	ADDQ 72(SI), CX
+	ADDQ -184(SI), CX
 	ANDQ R11, R12
 	RORXQ $41, R11, R13
 	RORXQ $18, R11, DI
@@ -1222,7 +1232,7 @@ ossl_avx2_00_47:
 	XORQ R13, R14
 	LEAQ 0(CX)(R15*1), CX
 	MOVQ R11, R12
-	ADDQ 96(SI), BX
+	ADDQ -160(SI), BX
 	ANDQ R10, R12
 	RORXQ $41, R10, R13
 	RORXQ $18, R10, R15
@@ -1246,7 +1256,7 @@ ossl_avx2_00_47:
 	XORQ R13, R14
 	LEAQ 0(BX)(DI*1), BX
 	MOVQ R10, R12
-	ADDQ 104(SI), AX
+	ADDQ -152(SI), AX
 	ANDQ R9, R12
 	RORXQ $41, R9, R13
 	RORXQ $18, R9, DI
@@ -1272,7 +1282,7 @@ ossl_avx2_00_47:
 	MOVQ R9, R12
 	MOVQ 0(SP), DI
 	ADDQ R14, AX
-	LEAQ 1152(SI), BP
+	LEAQ 896(SI), BP
 	ADDQ 0(DI), AX
 	ADDQ 8(DI), BX
 	ADDQ 16(DI), CX
@@ -1291,13 +1301,14 @@ ossl_avx2_00_47:
 	MOVQ R11, 56(DI)
 	MOVQ 24(SP), SI
 	// SI = inp+128，16(SP) = end：相等说明只有单块（S 虚拟缓冲区），直接退出
+	// 对齐 CMPQ+JE 融合对到 32B 边界（每 256 B 才走一次，避免跨界 JCC Erratum）。
+	PCALIGN $32
 	CMPQ SI, 16(SP)
 	JE ossl_done_avx2
 	XORQ R14, R14
 	MOVQ BX, DI
 	XORQ CX, DI
 	MOVQ R9, R12
-	JMP ossl_lower_avx2
 // 块 B 的最后 16 轮（OpenSSL .Lower_avx2）：每次迭代 4 轮，窗口指针每次下移 128 字节，共 4 次
 ossl_lower_avx2:
 	ADDQ 16(BP), R11
@@ -1519,6 +1530,8 @@ ossl_lower_avx2:
 	MOVQ R10, 48(DI)
 	MOVQ R11, 56(DI)
 	// 若还有下一对块（SI <= end），回到外层循环
+	// 前一处 PCALIGN 使后续整体后移，这里重新对齐回边 JBE 本身，避免它落到 32B 跨界区。
+	PCALIGN $32
 	JBE ossl_loop_avx2
 
 ossl_done_avx2:

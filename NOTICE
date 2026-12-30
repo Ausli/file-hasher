@@ -24,15 +24,25 @@ internal/hashing/sha256_openssl_avx2_amd64.s
 
   Changes made (see the file header for details):
     - Translated from AT&T/GAS assembly to Go Plan 9 assembly syntax.
-    - Removed CFI directives, callee-saved register save/restore, and dynamic
-      stack alignment; replaced with a fixed Go stack frame (no NOSPLIT: Go
-      inserts the stack growth check).
+    - Removed CFI directives and callee-saved register save/restore; replaced
+      with a fixed Go stack frame (no NOSPLIT: Go inserts the stack growth
+      check).
     - Replaced stack-pointer window rotation with an alternate base register
       (%rsi) to keep Go's SP untouched.
     - Changed vmovdqa to vmovdqu.
     - Removed the entry vzeroupper (the exit one is kept); rewrote the entry
       subq $-64,%rsi as leaq 64(%rsi),%rsi; added section comments.
     - Added Go calling-convention entry/exit and length boundary guard.
+    - Dynamically 64-byte align the W+K stack window base S (S = align_up(SP+512,
+      64)); moved metadata slots to 0..47(SP), window is [S-448, S+64) inside the
+      fixed $640 frame.
+    - Removed redundant JMPs to the immediately following label and a dead LEAQ
+      before the exit.
+    - Biased the window pointer SI by +128 so all W+K loads/stores in the hot
+      loop use disp8 displacements (net 48 bytes shorter per 16-round loop).
+    - Added PCALIGN $32 before the block B loop head to keep the trailing
+      fused cmp+jae pair inside [16,27) and avoid crossing a 32-byte boundary
+      (JCC Erratum; loop body is 795 bytes).
   The instruction sequence of the round function, message schedule and
   interleaving is kept identical to OpenSSL's original.
 ------------------------------------------------------------------------
@@ -51,14 +61,23 @@ internal/hashing/sha512_openssl_avx2_amd64.s
 
   Changes made (see the file header for details):
     - Translated from AT&T/GAS assembly to Go Plan 9 assembly syntax.
-    - Removed CFI directives, callee-saved register save/restore, and dynamic
-      stack alignment; replaced with a fixed Go stack frame.
+    - Removed CFI directives and callee-saved register save/restore; replaced
+      with a fixed Go stack frame (no NOSPLIT: Go inserts the stack growth
+      check).
     - Replaced stack-pointer window rotation with an alternate base register
       (%rsi) to keep Go's SP untouched.
     - Changed vmovdqa to vmovdqu.
     - Removed the entry vzeroupper (the exit one is kept); rewrote the entry
       subq $-128,%rsi as leaq 128(%rsi),%rsi; added section comments.
     - Added Go calling-convention entry/exit and length boundary guard.
+    - Removed redundant JMPs to the immediately following label.
+    - Biased the window pointer SI by +256 (LEAQ 128(R13),SI before the hot
+      loop) so W+K loads use disp8: 50 bytes saved on loads, 26 bytes added on
+      stores (net 24 bytes shorter per 16-round loop); tail displacements are
+      shifted by -256 and LEAQ 1152(SI),BP became LEAQ 896(SI),BP.
+    - Added PCALIGN $32 before the block A ending CMPQ+JE (fused pair starts
+      at a 32-byte boundary) and before the outer JBE back-edge to keep it
+      aligned as well (JCC Erratum).
   The instruction sequence of the round function, message schedule and
   interleaving is kept identical to OpenSSL's original.
 ------------------------------------------------------------------------

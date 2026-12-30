@@ -71,29 +71,29 @@ func sha256AuditSpec() asmAuditSpec {
 		mnemonics: setOf(
 			"ADDL", "ADDQ", "ANDL", "ANDNL", "ANDQ", "CMOVQEQ", "CMPB", "CMPQ",
 			"JAE", "JBE", "JE", "JMP", "JNE", "JZ",
-			"LEAL", "LEAQ", "MOVL", "MOVQ", "RET", "RORXL", "SUBQ", "XORL",
+			"LEAL", "LEAQ", "MOVL", "MOVQ", "PCALIGN", "RET", "RORXL", "SUBQ", "XORL",
 			"VINSERTI128", "VMOVDQU", "VPADDD", "VPALIGNR", "VPSHUFB", "VPSHUFD",
 			"VPSLLD", "VPSRLD", "VPSRLQ", "VPXOR", "VZEROUPPER",
 		),
 		baseRanges: map[string][2]int{
-			"SP":  {0, 640},   // 栈槽 576..623 与窗口 [64,576) 都在 640 内
+			"SP":  {0, 640},   // 栈槽 0..47 与窗口 [64,624) 都在 640 内
 			"DI":  {0, 32},    // state *[8]uint32
-			"SI":  {-64, 520}, // 窗口指针（最大 512(SI)+8 = 520）
+			"SI":  {-128, 64}, // 输入块指针 -64..-16、偏置前初始存 W+K（32+32=64）、偏置后窗口最小 -128
 			"BP":  {0, 128},   // K256 表指针（最大 96(BP)+32 = 128；表长 608 由循环条件约束）
 			"R12": {0, 64},    // 第二块输入指针（最多 4 × 16 字节）
 		},
 		siWrites: setOf(
-			"MOVQ data_base+8(FP)", "LEAQ 64(SI)", "LEAQ 512(SP)",
-			"LEAQ -64(SI)", "MOVQ 616(SP)", "LEAQ 128(SI)",
+			"MOVQ data_base+8(FP)", "LEAQ 64(SI)", "MOVQ 40(SP)",
+			"LEAQ -64(SI)", "MOVQ 24(SP)", "LEAQ 128(SI)",
 		),
 		bpWrites: setOf(
 			"LEAQ ·sha256OsslK256(SB)", "ADDQ $128", "LEAQ 128(BP)",
-			"LEAQ 448(SI)", "LEAQ -64(BP)", "LEAQ 512(SP)",
+			"MOVQ 40(SP)", "LEAQ -64(BP)",
 		),
 		allowLEAQ: setOf(
-			"LEAQ 64(SP), R10", "LEAQ 512(SP), R13", "LEAQ 512(SP), SI",
+			"LEAQ 512(SP), R10", "LEAQ -448(R10), R11",
 			"LEAQ ·sha256OsslK256(SB), BP", "LEAQ 64(SI), SI", "LEAQ -64(SI), SI", "LEAQ 128(BP), BP",
-			"LEAQ 448(SI), BP", "LEAQ -64(BP), BP", "LEAQ 128(SI), SI", "LEAQ 512(SP), BP",
+			"LEAQ -64(BP), BP", "LEAQ 128(SI), SI",
 		),
 	}
 }
@@ -109,32 +109,32 @@ func sha512AuditSpec() asmAuditSpec {
 		mnemonics: setOf(
 			"ADDQ", "ANDNQ", "ANDQ", "CMOVQEQ", "CMPB", "CMPQ",
 			"JAE", "JBE", "JE", "JMP", "JNE", "JZ",
-			"LEAQ", "MOVQ", "RET", "RORXQ", "SUBQ", "XORQ",
+			"LEAQ", "MOVQ", "PCALIGN", "RET", "RORXQ", "SUBQ", "XORQ",
 			"VINSERTI128", "VMOVDQU", "VPADDQ", "VPALIGNR", "VPSHUFB",
 			"VPSLLQ", "VPSRLQ", "VPXOR", "VZEROUPPER",
 		),
 		baseRanges: map[string][2]int{
 			"SP":  {0, 1408},    // 栈槽 0..47 与窗口 [64,1408) 都在 1408 内
 			"DI":  {0, 64},      // state *[8]uint64
-			"SI":  {-128, 368},  // 窗口指针（最大 360(SI)+8 = 368）
+			"SI":  {-256, 112},  // 输入块指针 -128..-16、偏置后窗口指针（最小 -256，最大 104+8 = 112）
 			"R13": {-128, 128},  // 虚拟窗口基址 S（最大 96(R13)+32 = 128）
 			"BP":  {-128, 1184}, // K512 表指针（最大 1152(BP)+32 = 1184；表长 1312 由循环条件约束）
 			"R12": {0, 128},     // 第二块输入指针（最多 8 × 16 字节）
 		},
 		siWrites: setOf(
-			"MOVQ data_base+8(FP)", "LEAQ 128(SI)", "LEAQ -128(R13)",
+			"MOVQ data_base+8(FP)", "LEAQ 128(SI)", "LEAQ 128(R13)",
 			"LEAQ -128(SI)", "MOVQ 24(SP)", "LEAQ 256(SI)",
 		),
 		bpWrites: setOf(
 			"LEAQ ·sha512OsslK512+128(SB)", "ADDQ $256", "LEAQ 256(BP)",
-			"LEAQ 1152(SI)", "LEAQ -128(BP)",
+			"LEAQ 896(SI)", "LEAQ -128(BP)",
 		),
 		// sha512 的 LEAQ 除了白名单里的窗口 / K 表地址计算外，大量用于三操作数加法
 		// （LEAQ 0(base)(index*1), dst），单独在审计里识别。
 		allowLEAQ: setOf(
 			"LEAQ 1216(SP), R10", "LEAQ -1152(R10), R11", "LEAQ ·sha512OsslK512+128(SB), BP",
-			"LEAQ 128(SI), SI", "LEAQ -128(R13), SI", "LEAQ -128(SI), SI", "LEAQ 256(BP), BP",
-			"LEAQ 1152(SI), BP", "LEAQ -128(BP), BP", "LEAQ 256(SI), SI",
+			"LEAQ 128(SI), SI", "LEAQ 128(R13), SI", "LEAQ -128(SI), SI", "LEAQ 256(BP), BP",
+			"LEAQ 896(SI), BP", "LEAQ -128(BP), BP", "LEAQ 256(SI), SI",
 		),
 	}
 }
@@ -192,12 +192,13 @@ func TestASMStaticAuditCatchesTampering(t *testing.T) {
 	mutations := []struct{ name, old, new string }{
 		{"写全局只读区", "\tVZEROUPPER\n\tRET", "\tMOVQ R10, ·sha256OsslK256+0(SB)\n\tVZEROUPPER\n\tRET"},
 		{"去掉 VZEROUPPER 收尾", "\tVZEROUPPER\n\tRET", "\tRET"},
-		{"写 SP", "\tMOVQ DI, 576(SP)", "\tADDQ $64, SP"},
-		{"栈帧越界", "\tMOVQ DI, 576(SP)", "\tMOVQ DI, 900(SP)"},
-		{"栈帧内越界宽度", "\tMOVQ DI, 576(SP)", "\tMOVQ DI, 636(SP)"},
+		{"写 SP", "\tMOVQ DI, 0(SP)", "\tADDQ $64, SP"},
+		{"栈帧越界", "\tMOVQ DI, 0(SP)", "\tMOVQ DI, 900(SP)"},
+		{"栈帧内越界宽度", "\tMOVQ DI, 0(SP)", "\tMOVQ DI, 636(SP)"},
 		{"改用对齐向量访存", "\tVMOVDQU ·sha256OsslK256+544(SB), Y8", "\tVMOVDQA ·sha256OsslK256+544(SB), Y8"},
 		{"任意改动窗口指针", "\tLEAQ -64(SI), SI", "\tLEAQ -32(SI), SI"},
 		{"新增未审计指令", "\tVZEROUPPER\n\tRET", "\tCPUID\n\tVZEROUPPER\n\tRET"},
+		{"PCALIGN 非 32 字节对齐", "\tPCALIGN $32", "\tPCALIGN $16"},
 	}
 	for _, m := range mutations {
 		if !strings.Contains(src, m.old) {
@@ -456,6 +457,11 @@ func auditAsmSource(spec asmAuditSpec, src string) []string {
 			if !spec.allowLEAQ[in.full] && !reAsmLEA3op.MatchString(in.full) {
 				add("第 %d 行 LEAQ 形式未审计: %s", in.lineNo, in.full)
 			}
+		}
+
+		// PCALIGN 只用于 JCC Erratum 收尾：固定 32 字节对齐，防止换成其他对齐参数
+		if in.mn == "PCALIGN" && in.full != "PCALIGN $32" {
+			add("第 %d 行 PCALIGN 只允许 $32: %s", in.lineNo, in.full)
 		}
 
 		// 操作数检查：内存操作数 / FP / SB 引用
