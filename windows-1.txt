@@ -1,5 +1,5 @@
 === date ===
-Wed Dec 30 12:30:59 UTC 2026
+Wed Dec 30 12:50:09 UTC 2026
 === runner ===
 windows-1 (windows-latest)
 === go ===
@@ -11,151 +11,201 @@ OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026)
 === RUN   TestBenchSHA256
 BENCH go=go1.27.5 os=windows/amd64 avx2+bmi2=true sha_ni=true OPENSSL_ia32cap=":~0x20000000"
 BENCH BENCH_OPENSSL_BIN not set; openssl skipped
-ROUND 00 ours=692.8 ossl-asm=697.3 stdlib=1921.3
-ROUND 01 ours=714.8 ossl-asm=667.8 stdlib=1910.0
-ROUND 02 ours=711.8 ossl-asm=720.6 stdlib=2010.5
-ROUND 03 ours=710.5 ossl-asm=716.2 stdlib=2058.6
-ROUND 04 ours=719.5 ossl-asm=702.1 stdlib=2115.1
-ROUND 05 ours=708.1 ossl-asm=706.6 stdlib=1984.2
-ROUND 06 ours=711.2 ossl-asm=715.9 stdlib=2051.7
-ROUND 07 ours=721.4 ossl-asm=722.0 stdlib=1895.6
-ROUND 08 ours=723.1 ossl-asm=705.2 stdlib=2052.4
-ROUND 09 ours=713.0 ossl-asm=661.8 stdlib=1976.2
-ROUND 10 ours=723.4 ossl-asm=711.2 stdlib=2020.5
-ROUND 11 ours=696.3 ossl-asm=713.1 stdlib=2003.8
-ROUND 12 ours=709.7 ossl-asm=732.2 stdlib=2025.5
-ROUND 13 ours=724.1 ossl-asm=727.7 stdlib=1973.6
-ROUND 14 ours=708.3 ossl-asm=703.0 stdlib=2088.8
-SUMMARY ours         median=711.8 mean=712.5 min=692.8 max=724.1 MB/s
-SUMMARY ossl-asm     median=711.2 mean=706.8 min=661.8 max=732.2 MB/s
-SUMMARY stdlib       median=2010.5 mean=2005.9 min=1895.6 max=2115.1 MB/s
-PAIR ours         / ossl-asm     median=0.9992 (-0.08%) p25=0.9920 p75=1.0247
-PAIR ours         / stdlib       median=0.3540 (-64.60%) p25=0.3466 p75=0.3608
---- PASS: TestBenchSHA256 (3.46s)
+ROUND 00 ours=514.5 ossl-asm=526.4 stdlib=1660.0
+ROUND 01 ours=524.7 ossl-asm=530.0 stdlib=1674.4
+ROUND 02 ours=514.4 ossl-asm=528.8 stdlib=1710.5
+ROUND 03 ours=518.9 ossl-asm=478.8 stdlib=1710.7
+ROUND 04 ours=516.3 ossl-asm=530.7 stdlib=1623.8
+ROUND 05 ours=518.1 ossl-asm=531.2 stdlib=1716.1
+ROUND 06 ours=515.2 ossl-asm=519.7 stdlib=1732.2
+ROUND 07 ours=521.1 ossl-asm=520.8 stdlib=1718.3
+ROUND 08 ours=502.5 ossl-asm=526.4 stdlib=1727.0
+ROUND 09 ours=518.6 ossl-asm=534.7 stdlib=1656.6
+ROUND 10 ours=524.7 ossl-asm=481.9 stdlib=1701.0
+ROUND 11 ours=516.3 ossl-asm=536.1 stdlib=1677.8
+ROUND 12 ours=512.7 ossl-asm=541.9 stdlib=1678.3
+ROUND 13 ours=520.1 ossl-asm=531.9 stdlib=1713.7
+ROUND 14 ours=518.3 ossl-asm=530.1 stdlib=1733.4
+SUMMARY ours         median=518.1 mean=517.1 min=502.5 max=524.7 MB/s
+SUMMARY ossl-asm     median=530.0 mean=523.3 min=478.8 max=541.9 MB/s
+SUMMARY stdlib       median=1710.5 mean=1695.6 min=1623.8 max=1733.4 MB/s
+PAIR ours         / ossl-asm     median=0.9775 (-2.25%) p25=0.9699 p75=0.9912
+PAIR ours         / stdlib       median=0.3035 (-69.65%) p25=0.3007 p75=0.3100
+--- PASS: TestBenchSHA256 (4.60s)
 === RUN   TestBenchSHA512
 BENCH algo=SHA512 BENCH_OPENSSL_BIN not set; openssl skipped
 BENCH algo=SHA512 go=go1.27.5 os=windows/amd64 avx2+bmi2=true sha_ni=true OPENSSL_ia32cap=":~0x20000000"
-ROUND SHA512 00 ossl-asm=1151.9 stdlib=1029.2
-ROUND SHA512 01 ossl-asm=1102.4 stdlib=1008.1
-ROUND SHA512 02 ossl-asm=1117.3 stdlib=1007.6
-ROUND SHA512 03 ossl-asm=1148.2 stdlib=1006.1
-ROUND SHA512 04 ossl-asm=1138.1 stdlib=981.6
-ROUND SHA512 05 ossl-asm=1130.0 stdlib=995.2
-ROUND SHA512 06 ossl-asm=1148.9 stdlib=956.6
-ROUND SHA512 07 ossl-asm=1172.9 stdlib=1030.9
-ROUND SHA512 08 ossl-asm=1105.8 stdlib=1012.2
-ROUND SHA512 09 ossl-asm=1131.8 stdlib=1002.6
-ROUND SHA512 10 ossl-asm=1179.3 stdlib=975.5
-ROUND SHA512 11 ossl-asm=1120.0 stdlib=1001.8
-ROUND SHA512 12 ossl-asm=1163.0 stdlib=1006.6
-ROUND SHA512 13 ossl-asm=1073.2 stdlib=971.9
-ROUND SHA512 14 ossl-asm=1074.7 stdlib=858.2
-ROUND SHA512 15 ossl-asm=1114.2 stdlib=987.4
-ROUND SHA512 16 ossl-asm=1141.2 stdlib=988.8
-ROUND SHA512 17 ossl-asm=1133.1 stdlib=992.1
-ROUND SHA512 18 ossl-asm=1157.8 stdlib=982.0
-ROUND SHA512 19 ossl-asm=1136.0 stdlib=982.2
-ROUND SHA512 20 ossl-asm=1169.0 stdlib=978.6
-ROUND SHA512 21 ossl-asm=1125.2 stdlib=990.0
-ROUND SHA512 22 ossl-asm=1090.5 stdlib=995.5
-ROUND SHA512 23 ossl-asm=1145.2 stdlib=989.1
-ROUND SHA512 24 ossl-asm=1146.1 stdlib=950.9
-SUMMARY SHA512     ossl-asm     median=1136.0 mean=1132.6 min=1073.2 max=1179.3 MB/s
-SUMMARY SHA512     stdlib       median=990.0 mean=987.2 min=858.2 max=1030.9 MB/s
-PAIR SHA512 ossl-asm   / stdlib     median=1.1412 (+14.12%) p25=1.1192 p75=1.1594
---- PASS: TestBenchSHA512 (3.21s)
+ROUND SHA512 00 ossl-asm=829.4 stdlib=739.9
+ROUND SHA512 01 ossl-asm=799.4 stdlib=742.1
+ROUND SHA512 02 ossl-asm=839.5 stdlib=736.3
+ROUND SHA512 03 ossl-asm=850.7 stdlib=718.9
+ROUND SHA512 04 ossl-asm=819.1 stdlib=735.5
+ROUND SHA512 05 ossl-asm=811.9 stdlib=746.1
+ROUND SHA512 06 ossl-asm=822.4 stdlib=678.5
+ROUND SHA512 07 ossl-asm=841.0 stdlib=735.7
+ROUND SHA512 08 ossl-asm=822.2 stdlib=726.5
+ROUND SHA512 09 ossl-asm=750.7 stdlib=696.3
+ROUND SHA512 10 ossl-asm=818.8 stdlib=740.7
+ROUND SHA512 11 ossl-asm=824.9 stdlib=738.0
+ROUND SHA512 12 ossl-asm=819.6 stdlib=724.0
+ROUND SHA512 13 ossl-asm=852.9 stdlib=695.5
+ROUND SHA512 14 ossl-asm=833.7 stdlib=730.6
+ROUND SHA512 15 ossl-asm=831.6 stdlib=733.8
+ROUND SHA512 16 ossl-asm=830.7 stdlib=739.6
+ROUND SHA512 17 ossl-asm=760.2 stdlib=730.5
+ROUND SHA512 18 ossl-asm=819.3 stdlib=746.2
+ROUND SHA512 19 ossl-asm=820.2 stdlib=740.7
+ROUND SHA512 20 ossl-asm=829.5 stdlib=738.7
+ROUND SHA512 21 ossl-asm=836.2 stdlib=742.8
+ROUND SHA512 22 ossl-asm=830.1 stdlib=739.8
+ROUND SHA512 23 ossl-asm=811.5 stdlib=739.5
+ROUND SHA512 24 ossl-asm=827.9 stdlib=729.4
+SUMMARY SHA512     ossl-asm     median=824.9 mean=821.3 min=750.7 max=852.9 MB/s
+SUMMARY SHA512     stdlib       median=736.3 mean=730.6 min=678.5 max=746.2 MB/s
+PAIR SHA512 ossl-asm   / stdlib     median=1.1230 (+12.30%) p25=1.1054 p75=1.1350
+--- PASS: TestBenchSHA512 (4.39s)
 === RUN   TestBenchSHA384
 BENCH algo=SHA384 BENCH_OPENSSL_BIN not set; openssl skipped
 BENCH algo=SHA384 go=go1.27.5 os=windows/amd64 avx2+bmi2=true sha_ni=true OPENSSL_ia32cap=":~0x20000000"
-ROUND SHA384 00 ossl-asm=1144.2 stdlib=965.6
-ROUND SHA384 01 ossl-asm=1140.2 stdlib=998.3
-ROUND SHA384 02 ossl-asm=1143.4 stdlib=980.3
-ROUND SHA384 03 ossl-asm=1139.0 stdlib=997.3
-ROUND SHA384 04 ossl-asm=1158.0 stdlib=991.5
-ROUND SHA384 05 ossl-asm=1133.5 stdlib=976.6
-ROUND SHA384 06 ossl-asm=1125.6 stdlib=976.4
-ROUND SHA384 07 ossl-asm=1100.6 stdlib=974.0
-ROUND SHA384 08 ossl-asm=790.5 stdlib=671.1
-ROUND SHA384 09 ossl-asm=922.8 stdlib=922.6
-ROUND SHA384 10 ossl-asm=1099.7 stdlib=1014.8
-ROUND SHA384 11 ossl-asm=1106.8 stdlib=1033.4
-ROUND SHA384 12 ossl-asm=1128.0 stdlib=992.6
-ROUND SHA384 13 ossl-asm=1132.2 stdlib=981.3
-ROUND SHA384 14 ossl-asm=1145.4 stdlib=999.3
-ROUND SHA384 15 ossl-asm=1114.1 stdlib=1015.0
-ROUND SHA384 16 ossl-asm=1187.3 stdlib=1002.3
-ROUND SHA384 17 ossl-asm=1146.5 stdlib=997.4
-ROUND SHA384 18 ossl-asm=1100.5 stdlib=1018.6
-ROUND SHA384 19 ossl-asm=1130.1 stdlib=987.9
-ROUND SHA384 20 ossl-asm=1164.8 stdlib=994.3
-ROUND SHA384 21 ossl-asm=1169.8 stdlib=1000.6
-ROUND SHA384 22 ossl-asm=1120.5 stdlib=990.5
-ROUND SHA384 23 ossl-asm=1181.0 stdlib=982.5
-ROUND SHA384 24 ossl-asm=1129.3 stdlib=994.9
-SUMMARY SHA384     ossl-asm     median=1132.2 mean=1114.2 min=790.5 max=1187.3 MB/s
-SUMMARY SHA384     stdlib       median=992.6 mean=978.4 min=671.1 max=1033.4 MB/s
-PAIR SHA384 ossl-asm   / stdlib     median=1.1463 (+14.63%) p25=1.1313 p75=1.1679
---- PASS: TestBenchSHA384 (3.28s)
+ROUND SHA384 00 ossl-asm=823.4 stdlib=732.8
+ROUND SHA384 01 ossl-asm=831.3 stdlib=742.4
+ROUND SHA384 02 ossl-asm=844.8 stdlib=734.3
+ROUND SHA384 03 ossl-asm=838.7 stdlib=736.7
+ROUND SHA384 04 ossl-asm=814.4 stdlib=738.6
+ROUND SHA384 05 ossl-asm=843.3 stdlib=734.0
+ROUND SHA384 06 ossl-asm=819.8 stdlib=743.1
+ROUND SHA384 07 ossl-asm=832.0 stdlib=732.4
+ROUND SHA384 08 ossl-asm=838.8 stdlib=734.7
+ROUND SHA384 09 ossl-asm=836.5 stdlib=738.9
+ROUND SHA384 10 ossl-asm=859.7 stdlib=707.3
+ROUND SHA384 11 ossl-asm=816.5 stdlib=739.9
+ROUND SHA384 12 ossl-asm=836.4 stdlib=741.9
+ROUND SHA384 13 ossl-asm=832.4 stdlib=738.0
+ROUND SHA384 14 ossl-asm=778.0 stdlib=740.3
+ROUND SHA384 15 ossl-asm=841.4 stdlib=743.4
+ROUND SHA384 16 ossl-asm=820.1 stdlib=742.4
+ROUND SHA384 17 ossl-asm=827.3 stdlib=732.5
+ROUND SHA384 18 ossl-asm=832.5 stdlib=746.8
+ROUND SHA384 19 ossl-asm=852.5 stdlib=725.2
+ROUND SHA384 20 ossl-asm=797.8 stdlib=736.1
+ROUND SHA384 21 ossl-asm=807.3 stdlib=741.3
+ROUND SHA384 22 ossl-asm=823.4 stdlib=746.2
+ROUND SHA384 23 ossl-asm=827.2 stdlib=732.9
+ROUND SHA384 24 ossl-asm=804.4 stdlib=739.8
+SUMMARY SHA384     ossl-asm     median=831.3 mean=827.2 min=778.0 max=859.7 MB/s
+SUMMARY SHA384     stdlib       median=738.6 mean=736.9 min=707.3 max=746.8 MB/s
+PAIR SHA384 ossl-asm   / stdlib     median=1.1274 (+12.74%) p25=1.1036 p75=1.1360
+--- PASS: TestBenchSHA384 (4.35s)
 === RUN   TestBenchMD5
 BENCH algo=MD5 BENCH_OPENSSL_BIN not set; openssl skipped
 BENCH algo=MD5 go=go1.27.5 os=windows/amd64 avx2+bmi2=true sha_ni=true OPENSSL_ia32cap=":~0x20000000"
-ROUND MD5 00 go-stdlib=895.5
-ROUND MD5 01 go-stdlib=889.5
-ROUND MD5 02 go-stdlib=884.8
-ROUND MD5 03 go-stdlib=875.5
-ROUND MD5 04 go-stdlib=887.1
-ROUND MD5 05 go-stdlib=890.3
-ROUND MD5 06 go-stdlib=896.0
-ROUND MD5 07 go-stdlib=914.9
-ROUND MD5 08 go-stdlib=874.9
-ROUND MD5 09 go-stdlib=901.5
-ROUND MD5 10 go-stdlib=879.8
-ROUND MD5 11 go-stdlib=883.1
-ROUND MD5 12 go-stdlib=884.8
-ROUND MD5 13 go-stdlib=747.4
-ROUND MD5 14 go-stdlib=896.0
-ROUND MD5 15 go-stdlib=901.0
-ROUND MD5 16 go-stdlib=858.4
-ROUND MD5 17 go-stdlib=862.5
-ROUND MD5 18 go-stdlib=884.8
-ROUND MD5 19 go-stdlib=881.9
-ROUND MD5 20 go-stdlib=886.0
-ROUND MD5 21 go-stdlib=884.8
-ROUND MD5 22 go-stdlib=894.0
-ROUND MD5 23 go-stdlib=863.0
-ROUND MD5 24 go-stdlib=880.1
-SUMMARY MD5        go-stdlib    median=884.8 mean=879.9 min=747.4 max=914.9 MB/s
---- PASS: TestBenchMD5 (1.95s)
+ROUND MD5 00 go-stdlib=758.7
+ROUND MD5 01 go-stdlib=768.6
+ROUND MD5 02 go-stdlib=766.6
+ROUND MD5 03 go-stdlib=753.6
+ROUND MD5 04 go-stdlib=758.9
+ROUND MD5 05 go-stdlib=777.9
+ROUND MD5 06 go-stdlib=756.8
+ROUND MD5 07 go-stdlib=769.3
+ROUND MD5 08 go-stdlib=773.2
+ROUND MD5 09 go-stdlib=759.0
+ROUND MD5 10 go-stdlib=772.3
+ROUND MD5 11 go-stdlib=776.5
+ROUND MD5 12 go-stdlib=758.2
+ROUND MD5 13 go-stdlib=760.0
+ROUND MD5 14 go-stdlib=762.4
+ROUND MD5 15 go-stdlib=763.0
+ROUND MD5 16 go-stdlib=771.2
+ROUND MD5 17 go-stdlib=762.7
+ROUND MD5 18 go-stdlib=763.5
+ROUND MD5 19 go-stdlib=767.1
+ROUND MD5 20 go-stdlib=762.9
+ROUND MD5 21 go-stdlib=767.8
+ROUND MD5 22 go-stdlib=757.5
+ROUND MD5 23 go-stdlib=766.0
+ROUND MD5 24 go-stdlib=765.8
+SUMMARY MD5        go-stdlib    median=763.5 mean=764.8 min=753.6 max=777.9 MB/s
+--- PASS: TestBenchMD5 (2.25s)
 PASS
-ok  	github.com/Ausli/file-hasher/internal/hashing	11.920s
+ok  	github.com/Ausli/file-hasher/internal/hashing	15.619s
 goos: windows
 goarch: amd64
 pkg: github.com/Ausli/file-hasher
-cpu: AMD EPYC 9V45 96-Core Processor                
+cpu: AMD EPYC 9V74 80-Core Processor                
 BenchmarkComputeHashes
 BenchmarkComputeHashes/64MiB
     bench_compute_test.go:83: file: bench-compute-64MiB.bin (64 MiB), chunk=4 MiB
 BenchmarkComputeHashes/64MiB/single-sha256/hot
-BenchmarkComputeHashes/64MiB/single-sha256/hot-4         	       5	  34950900 ns/op	1920.09 MB/s
+BenchmarkComputeHashes/64MiB/single-sha256/hot-4         	       5	  39131100 ns/op	1714.98 MB/s
 BenchmarkComputeHashes/64MiB/single-sha256/cold
     bench_compute_test.go:106: page-cache eviction unsupported on this platform (linux/amd64 only)
 --- SKIP: BenchmarkComputeHashes/64MiB/single-sha256/cold
 BenchmarkComputeHashes/64MiB/default3/hot
-BenchmarkComputeHashes/64MiB/default3/hot-4              	       5	  77103980 ns/op	 870.37 MB/s
+BenchmarkComputeHashes/64MiB/default3/hot-4              	       5	  90940480 ns/op	 737.94 MB/s
 BenchmarkComputeHashes/64MiB/default3/cold
     bench_compute_test.go:106: page-cache eviction unsupported on this platform (linux/amd64 only)
 --- SKIP: BenchmarkComputeHashes/64MiB/default3/cold
 BenchmarkComputeHashes/256MiB
     bench_compute_test.go:83: file: bench-compute-256MiB.bin (256 MiB), chunk=4 MiB
 BenchmarkComputeHashes/256MiB/single-sha256/hot
-BenchmarkComputeHashes/256MiB/single-sha256/hot-4        	       5	 135852500 ns/op	1975.93 MB/s
+BenchmarkComputeHashes/256MiB/single-sha256/hot-4        	       5	 151293780 ns/op	1774.27 MB/s
 BenchmarkComputeHashes/256MiB/single-sha256/cold
     bench_compute_test.go:106: page-cache eviction unsupported on this platform (linux/amd64 only)
 --- SKIP: BenchmarkComputeHashes/256MiB/single-sha256/cold
 BenchmarkComputeHashes/256MiB/default3/hot
-BenchmarkComputeHashes/256MiB/default3/hot-4             	       5	 300848120 ns/op	 892.26 MB/s
+BenchmarkComputeHashes/256MiB/default3/hot-4             	       5	 362440660 ns/op	 740.63 MB/s
 BenchmarkComputeHashes/256MiB/default3/cold
     bench_compute_test.go:106: page-cache eviction unsupported on this platform (linux/amd64 only)
 --- SKIP: BenchmarkComputeHashes/256MiB/default3/cold
 PASS
-ok  	github.com/Ausli/file-hasher	6.663s
+ok  	github.com/Ausli/file-hasher	8.250s
+=== RUN   TestBenchComputeTuneMatrix
+    bench_compute_tune_test.go:211: TUNE 64MiB single-sha256 chunk512K/cap2/buf4 baseMBps=1643.0 varMBps=1653.4 ratio=1.0133 (+1.33%)
+    bench_compute_tune_test.go:211: TUNE 64MiB single-sha256 chunk1M/cap2/buf4 baseMBps=1631.4 varMBps=1670.1 ratio=1.0296 (+2.96%)
+    bench_compute_tune_test.go:211: TUNE 64MiB single-sha256 chunk2M/cap1/buf2 baseMBps=1625.1 varMBps=1684.8 ratio=1.0241 (+2.41%)
+    bench_compute_tune_test.go:211: TUNE 64MiB single-sha256 chunk2M/cap2/buf4 baseMBps=1630.2 varMBps=1652.7 ratio=1.0252 (+2.52%)
+    bench_compute_tune_test.go:211: TUNE 64MiB single-sha256 chunk4M/cap1/buf3 baseMBps=1636.2 varMBps=1651.2 ratio=1.0082 (+0.82%)
+    bench_compute_tune_test.go:211: TUNE 64MiB single-sha256 read4M/dispatch512K/cap2/buf4 baseMBps=1651.2 varMBps=1606.9 ratio=0.9752 (-2.48%)
+    bench_compute_tune_test.go:211: TUNE 64MiB single-sha256 read4M/dispatch1M/cap2/buf4 baseMBps=1638.5 varMBps=1627.5 ratio=1.0035 (+0.35%)
+    bench_compute_tune_test.go:211: TUNE 64MiB default3 chunk512K/cap2/buf4 baseMBps=664.1 varMBps=667.3 ratio=0.9498 (-5.02%)
+    bench_compute_tune_test.go:211: TUNE 64MiB default3 chunk1M/cap2/buf4 baseMBps=648.8 varMBps=680.0 ratio=1.0375 (+3.75%)
+    bench_compute_tune_test.go:211: TUNE 64MiB default3 chunk2M/cap1/buf2 baseMBps=732.8 varMBps=686.4 ratio=0.9426 (-5.74%)
+    bench_compute_tune_test.go:211: TUNE 64MiB default3 chunk2M/cap2/buf4 baseMBps=710.0 varMBps=686.1 ratio=0.9918 (-0.82%)
+    bench_compute_tune_test.go:211: TUNE 64MiB default3 chunk4M/cap1/buf3 baseMBps=726.1 varMBps=680.0 ratio=0.8977 (-10.23%)
+    bench_compute_tune_test.go:211: TUNE 64MiB default3 read4M/dispatch512K/cap2/buf4 baseMBps=703.0 varMBps=681.7 ratio=1.0167 (+1.67%)
+    bench_compute_tune_test.go:211: TUNE 64MiB default3 read4M/dispatch1M/cap2/buf4 baseMBps=720.1 varMBps=740.5 ratio=1.0447 (+4.47%)
+    bench_compute_tune_test.go:211: TUNE 256MiB single-sha256 chunk512K/cap2/buf4 baseMBps=1681.8 varMBps=1669.7 ratio=0.9909 (-0.91%)
+    bench_compute_tune_test.go:211: TUNE 256MiB single-sha256 chunk1M/cap2/buf4 baseMBps=1687.5 varMBps=1686.0 ratio=0.9992 (-0.08%)
+    bench_compute_tune_test.go:211: TUNE 256MiB single-sha256 chunk2M/cap1/buf2 baseMBps=1688.3 varMBps=1691.6 ratio=1.0024 (+0.24%)
+    bench_compute_tune_test.go:211: TUNE 256MiB single-sha256 chunk2M/cap2/buf4 baseMBps=1694.4 varMBps=1689.1 ratio=0.9973 (-0.27%)
+    bench_compute_tune_test.go:211: TUNE 256MiB single-sha256 chunk4M/cap1/buf3 baseMBps=1688.8 varMBps=1689.8 ratio=1.0027 (+0.27%)
+    bench_compute_tune_test.go:211: TUNE 256MiB single-sha256 read4M/dispatch512K/cap2/buf4 baseMBps=1696.8 varMBps=1667.2 ratio=0.9849 (-1.51%)
+    bench_compute_tune_test.go:211: TUNE 256MiB single-sha256 read4M/dispatch1M/cap2/buf4 baseMBps=1687.2 varMBps=1677.5 ratio=0.9952 (-0.48%)
+    bench_compute_tune_test.go:211: TUNE 256MiB default3 chunk512K/cap2/buf4 baseMBps=711.4 varMBps=714.6 ratio=1.0235 (+2.35%)
+    bench_compute_tune_test.go:211: TUNE 256MiB default3 chunk1M/cap2/buf4 baseMBps=701.2 varMBps=706.9 ratio=0.9899 (-1.01%)
+    bench_compute_tune_test.go:211: TUNE 256MiB default3 chunk2M/cap1/buf2 baseMBps=692.0 varMBps=685.7 ratio=0.9901 (-0.99%)
+    bench_compute_tune_test.go:211: TUNE 256MiB default3 chunk2M/cap2/buf4 baseMBps=693.8 varMBps=688.1 ratio=0.9901 (-0.99%)
+    bench_compute_tune_test.go:211: TUNE 256MiB default3 chunk4M/cap1/buf3 baseMBps=698.2 varMBps=696.9 ratio=1.0290 (+2.90%)
+    bench_compute_tune_test.go:211: TUNE 256MiB default3 read4M/dispatch512K/cap2/buf4 baseMBps=707.3 varMBps=695.5 ratio=0.9995 (-0.05%)
+    bench_compute_tune_test.go:211: TUNE 256MiB default3 read4M/dispatch1M/cap2/buf4 baseMBps=698.3 varMBps=701.3 ratio=0.9812 (-1.88%)
+--- PASS: TestBenchComputeTuneMatrix (66.50s)
+=== RUN   TestBenchComputeTuneInline
+    bench_compute_tune_test.go:243: TUNE 64MiB default3 inline-md5 baseMBps=701.4 varMBps=641.7 ratio=0.8948 (-10.52%)
+    bench_compute_tune_test.go:243: TUNE 64MiB default3 inline-sha256 baseMBps=705.6 varMBps=652.5 ratio=0.9149 (-8.51%)
+    bench_compute_tune_test.go:243: TUNE 64MiB default3 inline-sha512 baseMBps=707.2 varMBps=662.5 ratio=0.9297 (-7.03%)
+    bench_compute_tune_test.go:243: TUNE 256MiB default3 inline-md5 baseMBps=684.5 varMBps=658.2 ratio=0.9460 (-5.40%)
+    bench_compute_tune_test.go:243: TUNE 256MiB default3 inline-sha256 baseMBps=678.2 varMBps=688.4 ratio=1.0171 (+1.71%)
+    bench_compute_tune_test.go:243: TUNE 256MiB default3 inline-sha512 baseMBps=706.0 varMBps=634.4 ratio=0.9192 (-8.08%)
+--- PASS: TestBenchComputeTuneInline (22.78s)
+=== RUN   TestBenchComputeTuneRead
+    bench_compute_tune_test.go:300: TUNE 64MiB single-sha256/hot read-hint baseMBps=1641.9 varMBps=1642.3 ratio=1.0030 (+0.30%)
+    bench_compute_tune_test.go:300: TUNE 64MiB single-sha256/hot read-mmap baseMBps=1647.0 varMBps=900.9 ratio=0.5461 (-45.39%)
+    bench_compute_tune_test.go:300: TUNE 64MiB default3/hot read-hint baseMBps=725.7 varMBps=689.1 ratio=1.0147 (+1.47%)
+    bench_compute_tune_test.go:300: TUNE 64MiB default3/hot read-mmap baseMBps=674.5 varMBps=677.4 ratio=1.0259 (+2.59%)
+    bench_compute_tune_test.go:300: TUNE 256MiB single-sha256/hot read-hint baseMBps=1695.4 varMBps=1686.7 ratio=0.9971 (-0.29%)
+    bench_compute_tune_test.go:300: TUNE 256MiB single-sha256/hot read-mmap baseMBps=1694.5 varMBps=916.0 ratio=0.5375 (-46.25%)
+    bench_compute_tune_test.go:300: TUNE 256MiB default3/hot read-hint baseMBps=709.2 varMBps=694.3 ratio=0.9595 (-4.05%)
+    bench_compute_tune_test.go:300: TUNE 256MiB default3/hot read-mmap baseMBps=700.4 varMBps=628.2 ratio=0.8818 (-11.82%)
+--- PASS: TestBenchComputeTuneRead (22.69s)
+PASS
+ok  	github.com/Ausli/file-hasher	111.984s
