@@ -1,5 +1,5 @@
 === date ===
-Tue Dec 29 16:25:00 UTC 2026
+Wed Dec 30 12:30:55 UTC 2026
 === runner ===
 linux-3 (ubuntu-latest)
 === go ===
@@ -21,7 +21,7 @@ Thread(s) per core:                      2
 Core(s) per socket:                      2
 Socket(s):                               1
 Stepping:                                1
-BogoMIPS:                                5192.26
+BogoMIPS:                                5192.28
 Flags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ht syscall nx mmxext fxsr_opt pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology tsc_reliable nonstop_tsc cpuid extd_apicid aperfmperf tsc_known_freq pni pclmulqdq ssse3 fma cx16 pcid sse4_1 sse4_2 movbe popcnt aes xsave avx f16c rdrand hypervisor lahf_lm cmp_legacy svm cr8_legacy abm sse4a misalignsse 3dnowprefetch osvw topoext vmmcall fsgsbase bmi1 avx2 smep bmi2 erms invpcid avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves user_shstk avx512_bf16 clzero xsaveerptr rdpru arat npt nrip_save tsc_scale vmcb_clean flushbyasid decodeassists pausefilter pfthreshold v_vmsave_vmload avx512vbmi umip avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq rdpid fsrm
 Virtualization:                          AMD-V
 Hypervisor vendor:                       Microsoft
@@ -74,131 +74,131 @@ CPUINFO: OPENSSL_ia32cap=0xfeda3203078bffff:0x00405fc6d1bf07a9:0x000000000000000
 :~0x20000000
 === RUN   TestBenchSHA256
 BENCH go=go1.27.5 os=linux/amd64 avx2+bmi2=true sha_ni=true OPENSSL_ia32cap=":~0x20000000"
-ROUND 00 ours=522.4 ossl-asm=530.2 stdlib=1697.0 openssl=523.6
-ROUND 01 ours=524.4 ossl-asm=534.5 stdlib=1697.9 openssl=523.0
-ROUND 02 ours=524.0 ossl-asm=530.4 stdlib=1701.2 openssl=523.5
-ROUND 03 ours=525.1 ossl-asm=532.9 stdlib=1700.7 openssl=521.5
-ROUND 04 ours=523.9 ossl-asm=534.8 stdlib=1701.1 openssl=524.3
-ROUND 05 ours=525.3 ossl-asm=536.2 stdlib=1697.8 openssl=518.8
-ROUND 06 ours=523.3 ossl-asm=534.8 stdlib=1697.8 openssl=523.5
-ROUND 07 ours=525.4 ossl-asm=530.9 stdlib=1693.8 openssl=524.2
-ROUND 08 ours=512.4 ossl-asm=518.5 stdlib=1700.7 openssl=522.3
-ROUND 09 ours=525.2 ossl-asm=535.0 stdlib=1697.3 openssl=524.0
-ROUND 10 ours=524.8 ossl-asm=534.1 stdlib=1699.1 openssl=523.0
-ROUND 11 ours=490.6 ossl-asm=531.9 stdlib=1693.5 openssl=523.6
-ROUND 12 ours=483.2 ossl-asm=535.0 stdlib=1697.5 openssl=523.5
-ROUND 13 ours=524.6 ossl-asm=535.9 stdlib=1699.0 openssl=522.8
-ROUND 14 ours=520.4 ossl-asm=521.0 stdlib=1695.2 openssl=523.6
-SUMMARY ours         median=524.0 mean=518.3 min=483.2 max=525.4 MB/s
-SUMMARY ossl-asm     median=534.1 mean=531.8 min=518.5 max=536.2 MB/s
-SUMMARY stdlib       median=1697.8 mean=1698.0 min=1693.5 max=1701.2 MB/s
-SUMMARY openssl      median=523.5 mean=523.0 min=518.8 max=524.3 MB/s
-PAIR ours         / ossl-asm     median=0.9816 (-1.84%) p25=0.9788 p75=0.9879
-PAIR ours         / stdlib       median=0.3082 (-69.18%) p25=0.3070 p75=0.3089
-PAIR ours         / openssl      median=1.0009 (+0.09%) p25=0.9938 p75=1.0033
-PAIR ours         / openssl      median=1.0009 (+0.09%) p25=0.9938 p75=1.0033
-PAIR ossl-asm     / openssl      median=1.0211 (+2.11%) p25=1.0128 p75=1.0219
-PAIR stdlib       / openssl      median=3.2442 (+224.42%) p25=3.2394 p75=3.2500
---- PASS: TestBenchSHA256 (13.83s)
+ROUND 00 ours=523.4 ossl-asm=536.0 stdlib=1688.9 openssl=522.5
+ROUND 01 ours=524.9 ossl-asm=535.1 stdlib=1700.8 openssl=524.0
+ROUND 02 ours=524.3 ossl-asm=535.8 stdlib=1701.1 openssl=524.5
+ROUND 03 ours=523.3 ossl-asm=535.3 stdlib=1701.5 openssl=524.5
+ROUND 04 ours=525.3 ossl-asm=532.7 stdlib=1698.5 openssl=524.4
+ROUND 05 ours=526.2 ossl-asm=534.8 stdlib=1696.6 openssl=523.4
+ROUND 06 ours=525.6 ossl-asm=536.5 stdlib=1698.0 openssl=524.0
+ROUND 07 ours=524.9 ossl-asm=535.1 stdlib=1698.0 openssl=523.5
+ROUND 08 ours=525.8 ossl-asm=536.0 stdlib=1698.7 openssl=523.5
+ROUND 09 ours=524.6 ossl-asm=532.8 stdlib=1699.7 openssl=524.0
+ROUND 10 ours=525.2 ossl-asm=536.1 stdlib=1698.7 openssl=524.3
+ROUND 11 ours=523.8 ossl-asm=534.8 stdlib=1698.6 openssl=523.1
+ROUND 12 ours=525.1 ossl-asm=535.5 stdlib=1701.2 openssl=524.4
+ROUND 13 ours=522.3 ossl-asm=528.5 stdlib=1685.1 openssl=523.8
+ROUND 14 ours=525.6 ossl-asm=536.1 stdlib=1700.2 openssl=523.5
+SUMMARY ours         median=524.9 mean=524.7 min=522.3 max=526.2 MB/s
+SUMMARY ossl-asm     median=535.3 mean=534.7 min=528.5 max=536.5 MB/s
+SUMMARY stdlib       median=1698.7 mean=1697.7 min=1685.1 max=1701.5 MB/s
+SUMMARY openssl      median=524.0 mean=523.8 min=522.5 max=524.5 MB/s
+PAIR ours         / ossl-asm     median=0.9806 (-1.94%) p25=0.9794 p75=0.9840
+PAIR ours         / stdlib       median=0.3092 (-69.08%) p25=0.3086 p75=0.3095
+PAIR ours         / openssl      median=1.0017 (+0.17%) p25=1.0011 p75=1.0029
+PAIR ours         / openssl      median=1.0017 (+0.17%) p25=1.0011 p75=1.0029
+PAIR ossl-asm     / openssl      median=1.0218 (+2.18%) p25=1.0206 p75=1.0238
+PAIR stdlib       / openssl      median=3.2437 (+224.37%) p25=3.2397 p75=3.2449
+--- PASS: TestBenchSHA256 (13.73s)
 === RUN   TestBenchSHA512
 BENCH algo=SHA512 go=go1.27.5 os=linux/amd64 avx2+bmi2=true sha_ni=true OPENSSL_ia32cap=":~0x20000000"
-ROUND SHA512 00 ossl-asm=838.4 stdlib=705.6 openssl=831.2
-ROUND SHA512 01 ossl-asm=841.2 stdlib=737.9 openssl=831.1
-ROUND SHA512 02 ossl-asm=842.6 stdlib=737.2 openssl=831.5
-ROUND SHA512 03 ossl-asm=841.6 stdlib=738.2 openssl=830.6
-ROUND SHA512 04 ossl-asm=831.6 stdlib=735.5 openssl=832.0
-ROUND SHA512 05 ossl-asm=796.6 stdlib=736.2 openssl=831.1
-ROUND SHA512 06 ossl-asm=840.8 stdlib=737.8 openssl=828.4
-ROUND SHA512 07 ossl-asm=841.4 stdlib=734.5 openssl=832.4
-ROUND SHA512 08 ossl-asm=840.1 stdlib=734.6 openssl=829.2
-ROUND SHA512 09 ossl-asm=842.8 stdlib=739.2 openssl=832.8
-ROUND SHA512 10 ossl-asm=840.3 stdlib=738.7 openssl=832.0
-ROUND SHA512 11 ossl-asm=838.4 stdlib=737.7 openssl=833.2
-ROUND SHA512 12 ossl-asm=840.5 stdlib=727.7 openssl=829.5
-ROUND SHA512 13 ossl-asm=839.7 stdlib=735.2 openssl=831.6
-ROUND SHA512 14 ossl-asm=836.1 stdlib=735.6 openssl=830.5
-ROUND SHA512 15 ossl-asm=839.3 stdlib=731.4 openssl=812.3
-ROUND SHA512 16 ossl-asm=841.7 stdlib=737.1 openssl=826.5
-ROUND SHA512 17 ossl-asm=834.3 stdlib=736.0 openssl=831.8
-ROUND SHA512 18 ossl-asm=835.4 stdlib=737.8 openssl=832.2
-ROUND SHA512 19 ossl-asm=841.8 stdlib=736.4 openssl=831.8
-ROUND SHA512 20 ossl-asm=838.8 stdlib=736.9 openssl=828.9
-ROUND SHA512 21 ossl-asm=840.4 stdlib=737.0 openssl=831.5
-ROUND SHA512 22 ossl-asm=829.2 stdlib=737.2 openssl=766.9
-ROUND SHA512 23 ossl-asm=824.4 stdlib=721.3 openssl=817.2
-ROUND SHA512 24 ossl-asm=827.2 stdlib=727.4 openssl=830.2
-SUMMARY SHA512     ossl-asm     median=839.7 mean=836.2 min=796.6 max=842.8 MB/s
-SUMMARY SHA512     stdlib       median=736.4 mean=734.0 min=705.6 max=739.2 MB/s
-SUMMARY SHA512     openssl      median=831.1 mean=827.1 min=766.9 max=833.2 MB/s
-PAIR SHA512 ossl-asm   / stdlib     median=1.1400 (+14.00%) p25=1.1366 p75=1.1430
-PAIR SHA512 ossl-asm   / openssl    median=1.0109 (+1.09%) p25=1.0068 p75=1.0131
---- PASS: TestBenchSHA512 (15.03s)
+ROUND SHA512 00 ossl-asm=823.9 stdlib=706.4 openssl=833.8
+ROUND SHA512 01 ossl-asm=842.7 stdlib=735.3 openssl=833.8
+ROUND SHA512 02 ossl-asm=844.3 stdlib=739.8 openssl=833.5
+ROUND SHA512 03 ossl-asm=842.1 stdlib=739.4 openssl=832.5
+ROUND SHA512 04 ossl-asm=840.3 stdlib=739.8 openssl=833.9
+ROUND SHA512 05 ossl-asm=839.2 stdlib=739.8 openssl=832.3
+ROUND SHA512 06 ossl-asm=842.1 stdlib=739.9 openssl=832.6
+ROUND SHA512 07 ossl-asm=843.9 stdlib=737.1 openssl=834.2
+ROUND SHA512 08 ossl-asm=838.8 stdlib=736.0 openssl=831.1
+ROUND SHA512 09 ossl-asm=840.6 stdlib=738.8 openssl=832.1
+ROUND SHA512 10 ossl-asm=840.4 stdlib=739.5 openssl=831.8
+ROUND SHA512 11 ossl-asm=842.6 stdlib=739.8 openssl=833.7
+ROUND SHA512 12 ossl-asm=841.7 stdlib=735.2 openssl=830.6
+ROUND SHA512 13 ossl-asm=842.5 stdlib=738.8 openssl=833.3
+ROUND SHA512 14 ossl-asm=842.3 stdlib=738.6 openssl=834.5
+ROUND SHA512 15 ossl-asm=830.5 stdlib=738.9 openssl=833.2
+ROUND SHA512 16 ossl-asm=841.5 stdlib=732.9 openssl=829.6
+ROUND SHA512 17 ossl-asm=842.8 stdlib=737.4 openssl=820.5
+ROUND SHA512 18 ossl-asm=842.8 stdlib=738.2 openssl=832.4
+ROUND SHA512 19 ossl-asm=842.8 stdlib=737.5 openssl=824.2
+ROUND SHA512 20 ossl-asm=841.4 stdlib=737.3 openssl=832.2
+ROUND SHA512 21 ossl-asm=829.8 stdlib=739.2 openssl=832.5
+ROUND SHA512 22 ossl-asm=841.8 stdlib=737.0 openssl=833.5
+ROUND SHA512 23 ossl-asm=842.6 stdlib=739.3 openssl=830.0
+ROUND SHA512 24 ossl-asm=842.1 stdlib=739.5 openssl=833.0
+SUMMARY SHA512     ossl-asm     median=842.1 mean=840.2 min=823.9 max=844.3 MB/s
+SUMMARY SHA512     stdlib       median=738.8 mean=736.9 min=706.4 max=739.9 MB/s
+SUMMARY SHA512     openssl      median=832.5 mean=831.8 min=820.5 max=834.5 MB/s
+PAIR SHA512 ossl-asm   / stdlib     median=1.1403 (+14.03%) p25=1.1380 p75=1.1428
+PAIR SHA512 ossl-asm   / openssl    median=1.0110 (+1.10%) p25=1.0094 p75=1.0126
+--- PASS: TestBenchSHA512 (14.85s)
 === RUN   TestBenchSHA384
 BENCH algo=SHA384 go=go1.27.5 os=linux/amd64 avx2+bmi2=true sha_ni=true OPENSSL_ia32cap=":~0x20000000"
-ROUND SHA384 00 ossl-asm=837.7 stdlib=737.6 openssl=832.2
-ROUND SHA384 01 ossl-asm=842.9 stdlib=738.5 openssl=833.4
-ROUND SHA384 02 ossl-asm=840.0 stdlib=736.8 openssl=830.7
-ROUND SHA384 03 ossl-asm=840.3 stdlib=738.0 openssl=830.8
-ROUND SHA384 04 ossl-asm=842.4 stdlib=738.3 openssl=832.3
-ROUND SHA384 05 ossl-asm=841.9 stdlib=736.1 openssl=832.6
-ROUND SHA384 06 ossl-asm=840.4 stdlib=722.5 openssl=830.6
-ROUND SHA384 07 ossl-asm=837.6 stdlib=738.3 openssl=829.5
-ROUND SHA384 08 ossl-asm=841.4 stdlib=737.7 openssl=831.2
-ROUND SHA384 09 ossl-asm=841.3 stdlib=736.2 openssl=833.0
-ROUND SHA384 10 ossl-asm=841.7 stdlib=739.9 openssl=833.0
-ROUND SHA384 11 ossl-asm=842.5 stdlib=739.2 openssl=833.2
-ROUND SHA384 12 ossl-asm=842.0 stdlib=738.5 openssl=832.8
-ROUND SHA384 13 ossl-asm=831.9 stdlib=739.0 openssl=833.4
-ROUND SHA384 14 ossl-asm=842.9 stdlib=738.2 openssl=831.2
-ROUND SHA384 15 ossl-asm=839.7 stdlib=737.3 openssl=831.6
-ROUND SHA384 16 ossl-asm=844.3 stdlib=738.2 openssl=832.8
-ROUND SHA384 17 ossl-asm=840.8 stdlib=736.9 openssl=832.9
-ROUND SHA384 18 ossl-asm=835.6 stdlib=737.8 openssl=832.0
-ROUND SHA384 19 ossl-asm=830.7 stdlib=738.9 openssl=831.4
-ROUND SHA384 20 ossl-asm=841.7 stdlib=737.3 openssl=833.9
-ROUND SHA384 21 ossl-asm=842.7 stdlib=738.6 openssl=832.5
-ROUND SHA384 22 ossl-asm=840.5 stdlib=737.2 openssl=832.8
-ROUND SHA384 23 ossl-asm=843.8 stdlib=738.3 openssl=831.8
-ROUND SHA384 24 ossl-asm=843.8 stdlib=739.1 openssl=832.0
-SUMMARY SHA384     ossl-asm     median=841.4 mean=840.4 min=830.7 max=844.3 MB/s
-SUMMARY SHA384     stdlib       median=738.2 mean=737.4 min=722.5 max=739.9 MB/s
-SUMMARY SHA384     openssl      median=832.3 mean=832.1 min=829.5 max=833.9 MB/s
-PAIR SHA384 ossl-asm   / stdlib     median=1.1405 (+14.05%) p25=1.1386 p75=1.1417
-PAIR SHA384 ossl-asm   / openssl    median=1.0112 (+1.12%) p25=1.0095 p75=1.0121
+ROUND SHA384 00 ossl-asm=838.2 stdlib=739.8 openssl=832.5
+ROUND SHA384 01 ossl-asm=838.8 stdlib=738.0 openssl=831.9
+ROUND SHA384 02 ossl-asm=837.6 stdlib=737.3 openssl=830.3
+ROUND SHA384 03 ossl-asm=836.6 stdlib=733.8 openssl=830.3
+ROUND SHA384 04 ossl-asm=829.0 stdlib=736.8 openssl=832.4
+ROUND SHA384 05 ossl-asm=841.6 stdlib=739.7 openssl=833.1
+ROUND SHA384 06 ossl-asm=842.1 stdlib=739.3 openssl=832.8
+ROUND SHA384 07 ossl-asm=843.4 stdlib=738.1 openssl=832.2
+ROUND SHA384 08 ossl-asm=832.1 stdlib=738.3 openssl=833.0
+ROUND SHA384 09 ossl-asm=842.7 stdlib=736.7 openssl=831.7
+ROUND SHA384 10 ossl-asm=841.9 stdlib=727.6 openssl=832.1
+ROUND SHA384 11 ossl-asm=840.0 stdlib=739.5 openssl=832.6
+ROUND SHA384 12 ossl-asm=843.1 stdlib=739.0 openssl=831.5
+ROUND SHA384 13 ossl-asm=842.6 stdlib=739.3 openssl=832.2
+ROUND SHA384 14 ossl-asm=842.1 stdlib=738.0 openssl=832.9
+ROUND SHA384 15 ossl-asm=840.2 stdlib=738.6 openssl=833.5
+ROUND SHA384 16 ossl-asm=842.4 stdlib=739.3 openssl=832.8
+ROUND SHA384 17 ossl-asm=842.2 stdlib=738.6 openssl=830.7
+ROUND SHA384 18 ossl-asm=843.7 stdlib=737.8 openssl=832.8
+ROUND SHA384 19 ossl-asm=841.8 stdlib=737.8 openssl=829.9
+ROUND SHA384 20 ossl-asm=839.7 stdlib=739.6 openssl=831.4
+ROUND SHA384 21 ossl-asm=841.4 stdlib=733.6 openssl=832.5
+ROUND SHA384 22 ossl-asm=839.5 stdlib=740.4 openssl=832.0
+ROUND SHA384 23 ossl-asm=830.0 stdlib=738.1 openssl=832.2
+ROUND SHA384 24 ossl-asm=830.4 stdlib=738.6 openssl=831.6
+SUMMARY SHA384     ossl-asm     median=841.4 mean=839.3 min=829.0 max=843.7 MB/s
+SUMMARY SHA384     stdlib       median=738.3 mean=737.7 min=727.6 max=740.4 MB/s
+SUMMARY SHA384     openssl      median=832.2 mean=832.0 min=829.9 max=833.5 MB/s
+PAIR SHA384 ossl-asm   / stdlib     median=1.1391 (+13.91%) p25=1.1354 p75=1.1409
+PAIR SHA384 ossl-asm   / openssl    median=1.0101 (+1.01%) p25=1.0081 p75=1.0126
 --- PASS: TestBenchSHA384 (14.89s)
 === RUN   TestBenchMD5
 BENCH algo=MD5 go=go1.27.5 os=linux/amd64 avx2+bmi2=true sha_ni=true OPENSSL_ia32cap=":~0x20000000"
-ROUND MD5 00 go-stdlib=760.8 openssl=772.9
-ROUND MD5 01 go-stdlib=765.9 openssl=773.2
-ROUND MD5 02 go-stdlib=765.1 openssl=772.6
-ROUND MD5 03 go-stdlib=765.2 openssl=772.9
-ROUND MD5 04 go-stdlib=766.0 openssl=773.2
-ROUND MD5 05 go-stdlib=766.7 openssl=773.1
-ROUND MD5 06 go-stdlib=766.1 openssl=772.9
-ROUND MD5 07 go-stdlib=762.7 openssl=772.8
-ROUND MD5 08 go-stdlib=765.1 openssl=772.9
-ROUND MD5 09 go-stdlib=765.6 openssl=773.2
-ROUND MD5 10 go-stdlib=766.3 openssl=772.8
-ROUND MD5 11 go-stdlib=765.2 openssl=772.8
-ROUND MD5 12 go-stdlib=765.6 openssl=773.5
-ROUND MD5 13 go-stdlib=764.4 openssl=773.0
-ROUND MD5 14 go-stdlib=763.1 openssl=773.0
-ROUND MD5 15 go-stdlib=766.0 openssl=772.7
-ROUND MD5 16 go-stdlib=764.0 openssl=772.6
-ROUND MD5 17 go-stdlib=765.2 openssl=771.7
-ROUND MD5 18 go-stdlib=763.7 openssl=772.7
-ROUND MD5 19 go-stdlib=765.0 openssl=772.3
-ROUND MD5 20 go-stdlib=764.8 openssl=772.2
-ROUND MD5 21 go-stdlib=766.1 openssl=772.5
-ROUND MD5 22 go-stdlib=766.0 openssl=772.9
-ROUND MD5 23 go-stdlib=765.0 openssl=772.6
-ROUND MD5 24 go-stdlib=760.8 openssl=772.5
-SUMMARY MD5        go-stdlib    median=765.2 mean=764.8 min=760.8 max=766.7 MB/s
-SUMMARY MD5        openssl      median=772.8 mean=772.8 min=771.7 max=773.5 MB/s
-PAIR MD5 go-stdlib  / openssl    median=0.9901 (-0.99%) p25=0.9889 p75=0.9910
---- PASS: TestBenchMD5 (13.42s)
+ROUND MD5 00 go-stdlib=760.2 openssl=772.5
+ROUND MD5 01 go-stdlib=766.1 openssl=773.2
+ROUND MD5 02 go-stdlib=764.5 openssl=772.5
+ROUND MD5 03 go-stdlib=735.6 openssl=772.7
+ROUND MD5 04 go-stdlib=717.1 openssl=772.6
+ROUND MD5 05 go-stdlib=766.2 openssl=772.9
+ROUND MD5 06 go-stdlib=766.3 openssl=772.7
+ROUND MD5 07 go-stdlib=765.9 openssl=773.4
+ROUND MD5 08 go-stdlib=765.2 openssl=772.8
+ROUND MD5 09 go-stdlib=766.2 openssl=773.0
+ROUND MD5 10 go-stdlib=765.1 openssl=772.6
+ROUND MD5 11 go-stdlib=766.0 openssl=771.7
+ROUND MD5 12 go-stdlib=741.6 openssl=772.8
+ROUND MD5 13 go-stdlib=765.7 openssl=773.1
+ROUND MD5 14 go-stdlib=766.9 openssl=773.0
+ROUND MD5 15 go-stdlib=766.3 openssl=773.2
+ROUND MD5 16 go-stdlib=765.5 openssl=773.2
+ROUND MD5 17 go-stdlib=765.4 openssl=773.5
+ROUND MD5 18 go-stdlib=766.1 openssl=773.5
+ROUND MD5 19 go-stdlib=765.5 openssl=773.2
+ROUND MD5 20 go-stdlib=765.6 openssl=772.2
+ROUND MD5 21 go-stdlib=765.7 openssl=773.0
+ROUND MD5 22 go-stdlib=765.9 openssl=773.5
+ROUND MD5 23 go-stdlib=763.3 openssl=773.2
+ROUND MD5 24 go-stdlib=766.1 openssl=773.5
+SUMMARY MD5        go-stdlib    median=765.7 mean=761.4 min=717.1 max=766.9 MB/s
+SUMMARY MD5        openssl      median=773.0 mean=773.0 min=771.7 max=773.5 MB/s
+PAIR MD5 go-stdlib  / openssl    median=0.9904 (-0.96%) p25=0.9898 p75=0.9910
+--- PASS: TestBenchMD5 (13.40s)
 PASS
-ok  	github.com/Ausli/file-hasher/internal/hashing	57.177s
+ok  	github.com/Ausli/file-hasher/internal/hashing	56.878s
 goos: linux
 goarch: amd64
 pkg: github.com/Ausli/file-hasher
@@ -207,22 +207,22 @@ BenchmarkComputeHashes
 BenchmarkComputeHashes/64MiB
     bench_compute_test.go:83: file: bench-compute-64MiB.bin (64 MiB), chunk=4 MiB
 BenchmarkComputeHashes/64MiB/single-sha256/hot
-BenchmarkComputeHashes/64MiB/single-sha256/hot-4         	       5	  44753696 ns/op	1499.52 MB/s
+BenchmarkComputeHashes/64MiB/single-sha256/hot-4         	       5	  38360268 ns/op	1749.44 MB/s
 BenchmarkComputeHashes/64MiB/single-sha256/cold
-BenchmarkComputeHashes/64MiB/single-sha256/cold-4        	       5	 290669882 ns/op	 230.88 MB/s
+BenchmarkComputeHashes/64MiB/single-sha256/cold-4        	       5	 166691450 ns/op	 402.59 MB/s
 BenchmarkComputeHashes/64MiB/default3/hot
-BenchmarkComputeHashes/64MiB/default3/hot-4              	       5	  99677199 ns/op	 673.26 MB/s
+BenchmarkComputeHashes/64MiB/default3/hot-4              	       5	  96556346 ns/op	 695.02 MB/s
 BenchmarkComputeHashes/64MiB/default3/cold
-BenchmarkComputeHashes/64MiB/default3/cold-4             	       5	 327881526 ns/op	 204.67 MB/s
+BenchmarkComputeHashes/64MiB/default3/cold-4             	       5	 140653769 ns/op	 477.12 MB/s
 BenchmarkComputeHashes/256MiB
     bench_compute_test.go:83: file: bench-compute-256MiB.bin (256 MiB), chunk=4 MiB
 BenchmarkComputeHashes/256MiB/single-sha256/hot
-BenchmarkComputeHashes/256MiB/single-sha256/hot-4        	       5	 150219856 ns/op	1786.95 MB/s
+BenchmarkComputeHashes/256MiB/single-sha256/hot-4        	       5	 150363410 ns/op	1785.24 MB/s
 BenchmarkComputeHashes/256MiB/single-sha256/cold
-BenchmarkComputeHashes/256MiB/single-sha256/cold-4       	       5	 859719013 ns/op	 312.24 MB/s
+BenchmarkComputeHashes/256MiB/single-sha256/cold-4       	       5	 652915202 ns/op	 411.13 MB/s
 BenchmarkComputeHashes/256MiB/default3/hot
-BenchmarkComputeHashes/256MiB/default3/hot-4             	       5	 390228318 ns/op	 687.89 MB/s
+BenchmarkComputeHashes/256MiB/default3/hot-4             	       5	 373996496 ns/op	 717.75 MB/s
 BenchmarkComputeHashes/256MiB/default3/cold
-BenchmarkComputeHashes/256MiB/default3/cold-4            	       5	 997063147 ns/op	 269.23 MB/s
+BenchmarkComputeHashes/256MiB/default3/cold-4            	       5	 684109655 ns/op	 392.39 MB/s
 PASS
-ok  	github.com/Ausli/file-hasher	22.840s
+ok  	github.com/Ausli/file-hasher	17.193s
