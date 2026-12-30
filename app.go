@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -12,7 +11,17 @@ import (
 	"github.com/Ausli/file-hasher/internal/platform"
 )
 
-// doWork 是主流程：校验文件 → 读剪贴板并解析/补算算法 → 计算哈希 → 输出结果与对比报告。
+// clipboardResult 是后台剪贴板读取/解析 goroutine 的结果。
+type clipboardResult struct {
+	cands []clipboard.Candidate
+	err   error
+}
+
+// readClipboardText 读取剪贴板文本；测试可替换以注入固定内容。
+var readClipboardText = platform.ReadClipboardText
+
+// doWork 是主流程：校验文件 → 启动剪贴板读取（与计算并发）→ 计算哈希 →
+// 若剪贴板含未预置算法则补算 → 输出结果与对比报告。
 func doWork(opts *options, start time.Time) int {
 	info, err := os.Stat(opts.file)
 	if err != nil || info.IsDir() {
@@ -24,36 +33,67 @@ func doWork(opts *options, start time.Time) int {
 		absPath = opts.file
 	}
 
-	// 先读剪贴板：里面的哈希文本会在算完后比对；若出现了某个算法（比如 sha256:xxxx）
-	// 而默认/指定的算法列表里没有它，就自动补上一起算，保证能比出结果。
+	// 剪贴板读取/解析与哈希计算并发：Windows 上可能有打开剪贴板重试，Unix 上可能要 fork
+	// pbpaste / wl-paste / xclip，这些延迟通常可以完全被计算时间遮住。
+	var clipCh chan clipboardResult
+	if !opts.noClipboard {
+		clipCh = make(chan clipboardResult, 1)
+		go func() {
+			text, cerr := readClipboardText()
+			if cerr != nil {
+				clipCh <- clipboardResult{err: cerr}
+				return
+			}
+			clipCh <- clipboardResult{cands: clipboard.Parse(text)}
+		}()
+	}
+
+	printFileInfo(info.Name(), absPath, info.Size(), info.ModTime())
+
+	// 执行哈希计算（先用请求/默认的算法列表，不等剪贴板）
+	printLine(styleCyan, fmt.Sprintf("🔍 开始计算哈希值（%s）...\n", strings.Join(opts.algorithms, "、")))
+	factory := newStateFactory()
+	results, readErr := computeHashes(absPath, info.Size(), opts.algorithms, opts.chunkBytes, factory)
+	if readErr != nil {
+		printLine(styleRed, fmt.Sprintf("\n[错误] 读取文件失败: %s", readErr.Error()))
+		return 1
+	}
+
+	// 获取剪贴板结果；若里面的哈希文本带了未预置的算法（例如 sha1:xxxx），
+	// 此时文件已在页缓存里，再热补算缺的算法即可。
 	var clipCands []clipboard.Candidate
 	clipStatus := ""
+	var missing []string
 	if !opts.noClipboard {
-		text, cerr := platform.ReadClipboardText()
-		if cerr != nil {
-			clipStatus = fmt.Sprintf("剪贴板: %s，未做对比", cerr.Error())
+		cr := <-clipCh
+		if cr.err != nil {
+			clipStatus = fmt.Sprintf("剪贴板: %s，未做对比", cr.err.Error())
 		} else {
-			clipCands = clipboard.Parse(text)
+			clipCands = cr.cands
 			if len(clipCands) == 0 {
 				clipStatus = "剪贴板里没有识别到哈希文本（支持 原始十六进制，或 sha256:xxxx 这类“算法:哈希”格式）"
 			} else {
+				have := make(map[string]bool, len(opts.algorithms))
+				for _, a := range opts.algorithms {
+					have[a] = true
+				}
 				for _, c := range clipCands {
-					if c.Algo != "" && !slices.Contains(opts.algorithms, c.Algo) {
-						opts.algorithms = append(opts.algorithms, c.Algo)
+					if c.Algo != "" && !have[c.Algo] {
+						have[c.Algo] = true
+						missing = append(missing, c.Algo)
 					}
 				}
 			}
 		}
 	}
-
-	printFileInfo(info.Name(), absPath, info.Size(), info.ModTime())
-
-	// 执行哈希计算
-	printLine(styleCyan, fmt.Sprintf("🔍 开始计算哈希值（%s）...\n", strings.Join(opts.algorithms, "、")))
-	results, readErr := computeHashes(absPath, info.Size(), opts.algorithms, opts.chunkBytes, newStateFactory())
-	if readErr != nil {
-		printLine(styleRed, fmt.Sprintf("\n[错误] 读取文件失败: %s", readErr.Error()))
-		return 1
+	if len(missing) > 0 {
+		printLine(styleCyan, fmt.Sprintf("📋 剪贴板含未预置的算法（%s），补充计算中...\n", strings.Join(missing, "、")))
+		extra, extraErr := computeHashes(absPath, info.Size(), missing, opts.chunkBytes, factory)
+		if extraErr != nil {
+			printLine(styleRed, fmt.Sprintf("\n[错误] 读取文件失败: %s", extraErr.Error()))
+			return 1
+		}
+		results = append(results, extra...)
 	}
 
 	// 汇总计算结果，并找出与剪贴板一致的算法
