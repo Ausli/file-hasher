@@ -21,13 +21,23 @@ i5-9300H（4 核，无 SHA-NI），32 MiB 内存数据，受频率/温度影响�
 | SHA384 | ~650 MB/s | ~553 MB/s | ~653 MB/s | 与 SHA512 基本一致；比标准库快约 18–19%，与 OpenSSL 相差约 1.5% |
 | SHA512 | ~641 MB/s | ~539 MB/s | ~650 MB/s | 与 SHA384 基本一致；比标准库快约 18–19%，与 OpenSSL 相差约 1.5% |
 
+CI 配对实测（GitHub Actions Linux runner；同机 ABCCBA 正逆序配对，对比 OpenSSL 3.5.5 子进程；正值 = 本项目更快）：
+
+| CPU | SHA-256 AVX2 | SHA-384 | SHA-512 | MD5（Go 标准库） |
+|---|---|---|---|---|
+| Intel Xeon 8573C / 6975P-C | 约 ±1%（多数持平） | 约 ±1% | 约 ±1%（−0.8% ~ +0.1%） | −0.5% ~ −1.8% |
+| AMD EPYC 7763（Zen 3） | +1.22% ~ +1.88% | +1.75% ~ +1.85% | +1.75% ~ +1.85% | −0.9% ~ −1.0% |
+| AMD EPYC 9V45 / 9V74（Zen 4） | +0.5% ~ +2.1% | +0.3% ~ +1.1% | +0.2% ~ +1.1% | −0.9% ~ −1.0% |
+
+注：CI 的 Linux runner 均带 SHA-NI，真实生产路径的 SHA-256 走 Go 标准库（约 1.36–2.02 GB/s）；表中 SHA-256 列是直接测 AVX2 压缩函数的对照值。完整数据与实验记录见 [OPTIMIZATION-STATUS.md](OPTIMIZATION-STATUS.md) §3.1。
+
 <details>
-<summary>实现细节：SHA-256 / SHA-512 AVX2 汇编翻译与 PCALIGN 实验（点击展开）</summary>
+<summary>实现细节：SHA-256 / SHA-512 AVX2 汇编翻译与 PCALIGN 对齐（点击展开）</summary>
 
 <br>
 
 - SHA-256 压缩函数（`internal/hashing/sha256_openssl_avx2_amd64.s`）逐指令翻译自 OpenSSL 4.1.1 的 `sha256_block_data_order_avx2`（tag `openssl-4.1.1`，`crypto/sha/asm/sha512-x86_64.pl` 以 `linux64` flavour 生成；生成命令与原始汇编 SHA-256 见 `NOTICE`，Apache-2.0）：BMI2 `RORX` 循环移位、BMI1 `ANDN` 算 Ch、`LEA` 三操作数加法、Σ0(a) 跨轮流水；消息调度一次处理两个连续块（YMM 高低 128 位各一块），与第一块轮函数交错发射；热循环 16 轮为一轮，适配 uop cache
-- SHA-512 压缩函数（`internal/hashing/sha512_openssl_avx2_amd64.s`）逐指令翻译自 OpenSSL 4.1.1 的 `sha512_block_data_order_avx2`（同一个生成脚本；生成命令与原始汇编 SHA-256 见 `NOTICE`）：80 轮 64 位轮函数 + AVX2 消息调度（YMM 同时算相邻两个 128 字节块），同样用 BMI2 `RORXQ` / BMI1 `ANDNQ` / `LEA`；固定 Go 栈帧配合动态 64 字节对齐的虚拟窗口指针，循环结构保持 OpenSSL 原样；SHA384 复用同一压缩函数（不同 IV、截断输出）。SHA384/SHA512 实测性能基本一致，均比标准库 AVX2 快约 18–19%，与 OpenSSL AVX2 相差约 1.5%（主要是代码对齐/Go 调用开销；实验过 `PCALIGN`，在 Intel 本机反而略慢且历史数据显示 AMD 上方向相反，故不采用）。CI 配对实测 SHA256 与 OpenSSL 持平（Intel Xeon 上 ±0.5%）
+- SHA-512 压缩函数（`internal/hashing/sha512_openssl_avx2_amd64.s`）逐指令翻译自 OpenSSL 4.1.1 的 `sha512_block_data_order_avx2`（同一个生成脚本；生成命令与原始汇编 SHA-256 见 `NOTICE`）：80 轮 64 位轮函数 + AVX2 消息调度（YMM 同时算相邻两个 128 字节块），同样用 BMI2 `RORXQ` / BMI1 `ANDNQ` / `LEAQ` 三操作数加法；固定 Go 栈帧配合动态 64 字节对齐的虚拟窗口指针与 +256 偏置，循环结构保持 OpenSSL 原样；SHA384 复用同一压缩函数（不同 IV、截断输出）。SHA384/SHA512 实测性能基本一致，均比标准库 AVX2 快约 18–19%，与 OpenSSL AVX2 相差约 1.5%（主要是代码对齐/Go 调用开销；曾实验过热循环入口 `PCALIGN` 对齐，在 Intel 本机反而略慢且历史数据显示 AMD 上方向相反，故未整体采用；P3 仅在会跨 32 字节边界的循环头 / 条件跳转前加 `PCALIGN $32` 做 JCC Erratum 收尾，本机 ABCCBA 无回退，见 OPTIMIZATION-STATUS.md §5.3）。CI 配对实测（OpenSSL 3.5.5）：Intel Xeon 8573C/6975P-C 基本持平（约 ±1%）；AMD EPYC 7763（Zen 3）与 9V45/9V74（Zen 4）上 SHA-256/384/512 领先约 0.2–2.1%；MD5（Go 标准库）落后约 0.5–1.8%。完整实验记录、基准数据与待办见 [OPTIMIZATION-STATUS.md](OPTIMIZATION-STATUS.md)
 
 </details>
 
@@ -77,9 +87,9 @@ clipboard → hashing 只用到算法名归一化与长度映射，platform → 
 
 ## 工作原理
 
-1. `computeHashes` 启动一个读线程 + 每个算法一个工作线程；读线程每读满一块（默认 4 MB）就把同一份数据发给所有工作线程，再读下一块（通道容量 2，内存有界），读盘与计算重叠；读缓冲循环复用（固定 4 块，引用计数归零后还给缓冲池）
+1. `computeHashes` 启动一个读线程 + 每个算法一个工作线程；读线程每读满一块（默认 4 MB）就把同一份数据发给所有工作线程，再读下一块（通道容量 2，内存有界），读盘与计算重叠；读缓冲循环复用（默认 4 块，引用计数归零后还给缓冲池），并按已知的 `fileSize` 裁剪（小文件块大小不超过文件大小、块数按需减少，避免白分配/清零 16 MB）
 2. 每个工作线程用各自的哈希实例（AVX2 SHA-2 或 Go 标准库）增量更新，结束后输出大写十六进制
-3. 剪贴板文本用 O(n) 手写扫描（不用正则，避免超长/病态文本下的性能塌方）识别出 `(算法, 哈希)` 候选，与计算结果按算法比对（不区分大小写）；常规摘要按 32..128 位十六进制解析（裸十六进制可识别），CRC32 等短摘要只接受带算法前缀且长度恰好的 8 位十六进制（裸 8 位不识别，避免误报）；一致的算法在输出时整行高亮
+3. 剪贴板文本用 O(n) 手写扫描（不用正则，避免超长/病态文本下的性能塌方）识别出 `(算法, 哈希)` 候选，与计算结果按算法比对（不区分大小写）；剪贴板读取/解析与哈希计算并发，若剪贴板含未预置算法（如 `sha1:xxxx`），计算完成后在页缓存上补算缺的算法；常规摘要按 32..128 位十六进制解析（裸十六进制可识别），CRC32 等短摘要只接受带算法前缀且长度恰好的 8 位十六进制（裸 8 位不识别，避免误报）；一致的算法在输出时整行高亮
 
 ## 环境变量
 
@@ -113,8 +123,22 @@ go test -tags purego ./...
 # CI 的 test-unix（ubuntu-latest）会重跑本命令并 git diff --exit-code 校验生成器与产物一致）
 go run ./tools/genbench
 
-# 本地跑配对基准（生成器变体 / OpenSSL 翻译版 / 标准库；设置 BENCH_OPENSSL_BIN 可加 OpenSSL 子进程）
-go test -tags benchsha256 -run TestBenchSHA256 -v ./internal/hashing
+# 编译 OpenSSL 参考实现（子进程配对；算法参数 sha256|sha384|sha512|md5，
+# 也可设 OPENSSL_ia32cap=":~0x20000000" 让 SHA-256 走 AVX2 路径）
+gcc -O2 -o openssl_bench bench/openssl_bench.c -lcrypto
+
+# 本地跑配对基准（SHA-256：生成器变体/生产 AVX2/标准库；SHA-384/SHA-512/MD5：生产/标准库；
+# 设置 BENCH_OPENSSL_BIN="$PWD/openssl_bench" 可加 OpenSSL 子进程，ABCCBA 配对 25 轮）
+go test -tags benchsha256 -run 'TestBench(SHA256|SHA384|SHA512|MD5)$' -v ./internal/hashing
+
+# 端到端 computeHashes 基准（单算法 vs 默认三算法、热文件 vs 冷文件；
+# 默认 64 MiB 与 256 MiB 两档，可用 BENCH_COMPUTE_MIB 覆盖为单档；
+# 冷文件驱逐页缓存仅 linux/amd64 支持）
+go test -tags benchsha256 -run '^$' -bench '^BenchmarkComputeHashes$' -benchtime=5x -v .
+
+# CLI 端到端基准（10 KB / 1 MB / 256 MiB 热/冷；BENCH_CLI_BIN 可指定旧版二进制做前后对比；
+# 冷文件驱逐页缓存仅 linux/amd64 支持）
+go test -tags benchsha256 -run '^$' -bench '^BenchmarkCLI$' -benchtime=10x -v .
 ```
 
 </details>
@@ -123,7 +147,8 @@ go test -tags benchsha256 -run TestBenchSHA256 -v ./internal/hashing
 
 `.github/workflows/ci.yml` 的行为：
 
-- **触发**：推 `main`（以及实验分支 `exp/sha2-avx2`）/ PR（`*.go`、`*.s`、`go.mod`、`go.sum` 或工作流文件变化时触发），也支持手动 `workflow_dispatch`；同一分支 / 标签上的新推送会取消尚未完成的旧运行
+- **触发**：推 `main` / PR（`*.go`、`*.s`、`go.mod`、`go.sum` 或工作流文件变化时触发），也支持手动 `workflow_dispatch`；同一分支 / 标签上的新推送会取消尚未完成的旧运行
+- **实验分支不自动跑 CI**：`exp/sha2-avx2-opt` 等实验分支的 push 不触发完整 CI；性能基准 `bench-sha256.yml` 也改为仅保留 `workflow_dispatch` 手动触发（避免合并删除实验分支后留下失效触发器）。合并前通过 PR 到 `main` 触发完整测试（PR 触发不受分支限制），必要时手动 `workflow_dispatch`
 - **只改文档不跑 CI**：仅当 `*.go`、`*.s`、`go.mod`、`go.sum` 或工作流文件变化时才触发；README、LICENSE 等改动不会触发（`v*` 标签推送不受此限制，始终走发布流程）
 - **缓存**：通过 `actions/setup-go` 缓存 Go 模块与构建缓存（以 `go.mod` 为缓存键）
 
