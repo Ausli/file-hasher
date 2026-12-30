@@ -62,14 +62,20 @@ type throughputReporter interface {
 	ReportedMBps() float64
 }
 
-// subprocessState 通过外部程序测量 OpenSSL 吞吐（bench/openssl_bench.c）。
+// subprocessState 通过外部程序测量 OpenSSL 吞吐（bench/openssl_bench.c）；
+// algo 为空表示旧用法（数字参数，默认 sha256），否则按 openssl_bench <algo> <MiB> 调用。
 type subprocessState struct {
 	bin  string
+	algo string
 	mbps float64
 }
 
 func (s *subprocessState) Write(p []byte) error {
-	out, err := exec.Command(s.bin, strconv.Itoa(benchSize>>20)).Output()
+	args := []string{strconv.Itoa(benchSize >> 20)}
+	if s.algo != "" {
+		args = []string{s.algo, strconv.Itoa(benchSize >> 20)}
+	}
+	out, err := exec.Command(s.bin, args...).Output()
 	if err != nil {
 		return fmt.Errorf("openssl bench failed: %v: %s", err, out)
 	}

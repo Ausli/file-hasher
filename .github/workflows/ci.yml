@@ -2,7 +2,9 @@ name: CI & Release
 
 on:
   push:
-    branches: [main, exp/sha2-avx2]
+    # 实验分支（如 exp/sha2-avx2-opt）不自动跑完整 CI，基准也在 bench-sha256.yml 手动触发；
+    # 合并前开 PR 到 main（pull_request 触发不受分支限制）或手动 workflow_dispatch 跑完整测试
+    branches: [main]
     tags: ['v*']
     # 只有代码 / 汇编 / 构建配置 / 工作流本身变化才触发；README、LICENSE 等文档改动不跑 CI
     # （标签推送 v* 不受 paths 过滤影响，打标签一定会走发布流程）

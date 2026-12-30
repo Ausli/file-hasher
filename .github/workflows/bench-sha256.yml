@@ -1,23 +1,13 @@
 name: SHA256 AVX2 Bench
 
-# 只在实验分支上运行；每个 job 把结果以单文件 force-push 到 bench-results-<id> 分支，
-# 本地用 git fetch 即可读取（无需 gh CLI 或 Actions 日志下载权限）。
-# 同一 job 内对比 生产实现 / 生成器变体 / OpenSSL（ABCCBA 配对），不同 runner 硬件之间
-# 只比较比值（绝对 MB/s 不可跨 job 比）。
+# 仅手动触发（workflow_dispatch）；每个 job 把结果写入共享分支 bench-results 的 <id>.txt（fetch + 重试，
+# 避免 4 个 job 并发覆盖），本地用 git fetch 即可读取（无需 gh CLI 或 Actions 日志下载权限）。
+# 注：runner 具体 CPU 型号由 GitHub 托管池分配（EPYC/Xeon 混合），比较时以 <id>.txt 里的 lscpu 为准。
+# 同一 job 内对比 生产实现 / 生成器变体 / 标准库 / OpenSSL（ABCCBA 配对；SHA-256/384/512/MD5），
+# 并跑 computeHashes 端到端基准（单算法 vs 默认三算法、热文件 vs 冷文件；冷文件仅 Linux）。
+# 不同 runner 硬件之间只比较比值（绝对 MB/s 不可跨 job 比）。
 on:
   workflow_dispatch:
-  push:
-    branches: [exp/sha2-avx2]
-    paths:
-      - 'bench/**'
-      - 'internal/hashing/bench_*'
-      - 'internal/hashing/sha256_avx2_bench_amd64.s'
-      - 'internal/hashing/sha256_openssl_avx2_amd64.s'
-      - 'internal/hashing/sha256_avx2_amd64.go'
-      - 'internal/hashing/hashing.go'
-      - 'internal/hashing/digest.go'
-      - 'tools/genbench/**'
-      - '.github/workflows/bench-sha256.yml'
 
 permissions:
   contents: write
@@ -102,7 +92,8 @@ jobs:
         run: |
           set -o pipefail
           CPU=$(($(nproc) - 1))
-          BENCH_OPENSSL_BIN="$PWD/openssl_bench" taskset -c "$CPU" go test -tags benchsha256 -run TestBenchSHA256 -v -count=1 ./internal/hashing 2>&1 | tee bench.txt || true
+          BENCH_OPENSSL_BIN="$PWD/openssl_bench" taskset -c "$CPU" go test -tags benchsha256 -run 'TestBench(SHA256|SHA384|SHA512|MD5)$' -v -count=1 ./internal/hashing 2>&1 | tee bench.txt || true
+          go test -tags benchsha256 -run '^$' -bench '^BenchmarkComputeHashes$' -benchtime=5x -v . 2>&1 | tee -a bench.txt || true
           cat sysinfo.txt bench.txt > bench-result.txt 2>/dev/null || true
 
       - name: Run benchmark (Windows)
@@ -110,28 +101,48 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          go test -tags benchsha256 -run TestBenchSHA256 -v -count=1 ./internal/hashing 2>&1 | tee bench.txt || true
+          go test -tags benchsha256 -run 'TestBench(SHA256|SHA384|SHA512|MD5)$' -v -count=1 ./internal/hashing 2>&1 | tee bench.txt || true
+          go test -tags benchsha256 -run '^$' -bench '^BenchmarkComputeHashes$' -benchtime=5x -v . 2>&1 | tee -a bench.txt || true
           cat sysinfo.txt bench.txt > bench-result.txt 2>/dev/null || true
 
-      - name: Publish result to bench-results-${{ matrix.id }}
+      - name: Publish result to bench-results
         if: always()
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BRANCH: bench-results-${{ matrix.id }}
+          BRANCH: bench-results
+          FILE: ${{ matrix.id }}.txt
         run: |
           set -euo pipefail
-          mkdir -p publish
           if [ -f bench-result.txt ]; then
-            cp bench-result.txt publish/result.txt
+            cp bench-result.txt result.txt
           elif [ -f sysinfo.txt ]; then
-            cp sysinfo.txt publish/result.txt
+            cp sysinfo.txt result.txt
           else
-            echo "no output" > publish/result.txt
+            echo "no output" > result.txt
           fi
+          RESULT="$PWD/result.txt"
+          mkdir -p publish
           cd publish
           git init -q
-          git checkout -q -b "$BRANCH"
-          git add result.txt
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "bench(${{ matrix.id }}): run ${{ github.run_number }}"
-          git push -q -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/${BRANCH}"
+          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3 4 5; do
+            if git fetch -q --depth=1 origin "$BRANCH" 2>/dev/null; then
+              git checkout -q -B "$BRANCH" FETCH_HEAD
+            else
+              git checkout -q --orphan "$BRANCH" 2>/dev/null || git checkout -q -B "$BRANCH"
+              git rm -rfq --cached . 2>/dev/null || true
+            fi
+            cp "$RESULT" "$FILE"
+            git add "$FILE"
+            git diff --cached --quiet || git commit -q -m "bench(${{ matrix.id }}): run ${{ github.run_number }}"
+            if git push -q origin "HEAD:refs/heads/${BRANCH}"; then
+              exit 0
+            fi
+            echo "push to ${BRANCH} rejected (attempt ${attempt}), retrying..." >&2
+            sleep "$attempt"
+          done
+          echo "failed to publish result after retries" >&2
+          exit 1
