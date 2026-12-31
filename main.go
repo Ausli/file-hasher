@@ -1,12 +1,16 @@
 // file-hasher —— 命令行 / 右键菜单查看文件哈希的小工具
 //
-// 架构（分层，依赖方向：main → internal/*）：
+// 架构（分层，依赖方向：main / gui → internal/*）：
 //   - app.go              入口与流程编排（参数 → 菜单/帮助/计算 → 输出）
-//   - cli.go              参数解析、算法列表归一化、帮助文本
+//   - cli.go              命令行帮助文本（参数解析在 internal/cliargs）
 //   - output.go           终端输出格式化（样式走 platform.Style）
-//   - internal/compute    计算管线：单读线程 + 每算法工作线程 + 读缓冲池（一次读盘，多算法并行；命令行版与 GUI 共用）
+//   - progress.go         终端进度条
+//   - internal/cliargs    命令行参数解析（CLI 严格模式 / GUI 宽松模式共用）
+//   - internal/flow       计算与剪贴板补算编排（主计算 → 补算/裸哈希依次匹配 → 汇总比对）
+//   - internal/compute    计算管线：单读线程 + 每算法工作线程 + 读缓冲池（一次读盘，多算法并行）
 //   - internal/hashing    算法注册表、Go 标准库适配、翻译自 OpenSSL 的 AVX2 SHA-2 汇编
 //   - internal/clipboard  剪贴板文本解析与比对
+//   - internal/format     展示层共用格式化（文件大小）
 //   - internal/platform   终端/控制台、等待按键、剪贴板读取、Windows 右键菜单
 //
 // 设计要点：

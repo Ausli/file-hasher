@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/Ausli/file-hasher/internal/clipboard"
-	"github.com/Ausli/file-hasher/internal/compute"
+	"github.com/Ausli/file-hasher/internal/flow"
 	"github.com/Ausli/file-hasher/internal/hashing"
 	"github.com/Ausli/file-hasher/internal/platform"
 )
@@ -35,8 +35,8 @@ type clipboardResult struct {
 // readClipboardText 读取剪贴板文本；测试可替换以注入固定内容。
 var readClipboardText = platform.ReadClipboardText
 
-// doWork 是主流程：校验文件 → 启动剪贴板读取（与计算并发）→ 计算哈希 →
-// 剪贴板里带前缀的缺失算法直接补算，裸十六进制按常见度依次匹配（命中即停）→ 输出结果与对比报告。
+// doWork 是主流程：校验文件 → 启动剪贴板读取（与计算并发）→ 通过共享 flow 执行
+// 主计算与剪贴板补算/裸哈希依次匹配 → 输出结果与对比报告。
 func doWork(opts *options, start time.Time) int {
 	info, err := os.Stat(opts.File)
 	if err != nil || info.IsDir() {
@@ -68,98 +68,78 @@ func doWork(opts *options, start time.Time) int {
 	// 执行哈希计算（先用请求/默认的算法列表，不等剪贴板）
 	printLine(styleCyan, fmt.Sprintf("🔍 开始计算哈希值（%s）...\n", strings.Join(opts.Algorithms, "、")))
 	factory := newStateFactory()
-	bar := newProgressBar("计算哈希", info.Size())
-	results, readErr := compute.File(compute.Options{
+
+	var (
+		bar        *progressBar
+		clipStatus string
+	)
+	finishBar := func() {
+		if bar != nil {
+			bar.Finish()
+			bar = nil
+		}
+	}
+
+	// candidates 在首轮计算结束后由 flow 调用：先清掉进度行，再等待并发的剪贴板结果。
+	var candidates func() []clipboard.Candidate
+	if !opts.NoClipboard {
+		candidates = func() []clipboard.Candidate {
+			finishBar()
+			cr := <-clipCh
+			if cr.err != nil {
+				clipStatus = fmt.Sprintf("剪贴板: %s，未做对比", cr.err.Error())
+				return nil
+			}
+			if len(cr.cands) == 0 {
+				clipStatus = "剪贴板里没有识别到哈希文本（支持 原始十六进制，或 sha256:xxxx 这类“算法:哈希”格式）"
+				return nil
+			}
+			return cr.cands
+		}
+	}
+
+	outcome, err := flow.Run(flow.Options{
 		Path:       absPath,
 		FileSize:   info.Size(),
 		Algorithms: opts.Algorithms,
 		ChunkSize:  opts.ChunkBytes,
 		NewState:   factory,
-		Progress:   bar.Update,
+		Candidates: candidates,
+		OnRound: func(r flow.Round) {
+			finishBar()
+			if r.Initial {
+				bar = newProgressBar("计算哈希", info.Size())
+				return
+			}
+			if len(r.Explicit) > 0 {
+				printLine(styleCyan, fmt.Sprintf("📋 剪贴板含未预置的算法（%s），补充计算中...\n", strings.Join(r.Explicit, "、")))
+			}
+			if len(r.Bare) > 0 {
+				printLine(styleCyan, fmt.Sprintf("🔎 剪贴板裸哈希按长度依次匹配（第 %d/%d 轮）：%s，计算中...\n", r.Index, r.Total, strings.Join(r.Bare, "、")))
+			}
+			label := "补算 " + strings.Join(r.Algorithms, "、")
+			if len(r.Bare) > 0 && len(r.Explicit) == 0 {
+				label = "依次匹配 " + strings.Join(r.Bare, "、")
+			}
+			bar = newProgressBar(label, info.Size())
+		},
+		OnProgress: func(done int64) {
+			if bar != nil {
+				bar.Update(done)
+			}
+		},
 	})
-	bar.Finish()
-	if readErr != nil {
-		printLine(styleRed, fmt.Sprintf("\n[错误] 读取文件失败: %s", readErr.Error()))
+	finishBar()
+	if err != nil {
+		printLine(styleRed, fmt.Sprintf("\n[错误] 读取文件失败: %s", err.Error()))
 		return 1
 	}
 
-	// 获取剪贴板结果
-	var clipCands []clipboard.Candidate
-	clipStatus := ""
-	if !opts.NoClipboard {
-		cr := <-clipCh
-		if cr.err != nil {
-			clipStatus = fmt.Sprintf("剪贴板: %s，未做对比", cr.err.Error())
-		} else {
-			clipCands = cr.cands
-			if len(clipCands) == 0 {
-				clipStatus = "剪贴板里没有识别到哈希文本（支持 原始十六进制，或 sha256:xxxx 这类“算法:哈希”格式）"
-			}
-		}
-	}
-
-	// 汇总主计算结果
-	computed := make(map[string]string, len(results))
-	for _, r := range results {
-		if r.Err == nil {
-			computed[r.Name] = strings.ToUpper(r.Hex)
-		}
-	}
-	attempted := make(map[string]bool, len(opts.Algorithms))
-	for _, a := range opts.Algorithms {
-		attempted[a] = true
-	}
-
-	// 剪贴板比对需要的算法：带前缀的直接补算；裸十六进制按常见度依次匹配（每轮推进一个候选算法，
-	// 命中即停）。同一轮的多个算法仍走一次读盘并行计算，避免多轮重读大文件。
-	matcher := clipboard.NewMatcher(clipCands, computed, attempted)
-	for {
-		step := matcher.Next()
-		if step.Empty() {
-			break
-		}
-		if len(step.Explicit) > 0 {
-			printLine(styleCyan, fmt.Sprintf("📋 剪贴板含未预置的算法（%s），补充计算中...\n", strings.Join(step.Explicit, "、")))
-		}
-		if len(step.Bare) > 0 {
-			printLine(styleCyan, fmt.Sprintf("🔎 剪贴板裸哈希按长度依次匹配（第 %d/%d 轮）：%s，计算中...\n", step.Round, step.Total, strings.Join(step.Bare, "、")))
-		}
-		label := "补算 " + strings.Join(step.Algorithms, "、")
-		if len(step.Bare) > 0 && len(step.Explicit) == 0 {
-			label = "依次匹配 " + strings.Join(step.Bare, "、")
-		}
-		bar := newProgressBar(label, info.Size())
-		extra, extraErr := compute.File(compute.Options{
-			Path:       absPath,
-			FileSize:   info.Size(),
-			Algorithms: step.Algorithms,
-			ChunkSize:  opts.ChunkBytes,
-			NewState:   factory,
-			Progress:   bar.Update,
-		})
-		bar.Finish()
-		if extraErr != nil {
-			printLine(styleRed, fmt.Sprintf("\n[错误] 读取文件失败: %s", extraErr.Error()))
-			return 1
-		}
-		results = append(results, extra...)
-		for _, r := range extra {
-			if r.Err == nil {
-				computed[r.Name] = strings.ToUpper(r.Hex)
-			}
-		}
-		for _, a := range step.Algorithms {
-			attempted[a] = true
-		}
-	}
-
-	matched := clipboard.Match(clipCands, computed)
-
-	printResults(results, matched)
+	printResults(outcome.Results, outcome.Matched)
 
 	// 剪贴板对比小结
 	if !opts.NoClipboard {
-		printClipboardReport(clipStatus, clipCands, computed)
+		printClipboardReport(clipStatus, outcome.Candidates, outcome.Computed)
 	}
 
 	printDone(time.Since(start))

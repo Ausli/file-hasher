@@ -2,8 +2,9 @@
 
 // FileHasher-GUI：file-hasher 的图形窗口版本（windowsgui 子系统），供 Windows 右键菜单使用。
 //
-// 计算逻辑与命令行版（FileHasher.exe，console 子系统）共用 internal/compute（读盘与计算管线）、
-// internal/hashing、internal/clipboard、internal/platform；窗口用 Win32 GDI 自绘（无第三方依赖），
+// 计算逻辑与命令行版（FileHasher.exe，console 子系统）共用 internal/flow（计算与剪贴板
+// 补算编排）、internal/compute（读盘与计算管线）、internal/hashing、internal/clipboard、
+// internal/cliargs、internal/format、internal/platform；窗口用 Win32 GDI 自绘（无第三方依赖），
 // 显示文件名/路径/大小/时间与各算法哈希，支持逐项复制和全部复制，并显示剪贴板比对结果。
 //
 // 构建：go build -ldflags "-s -w -H=windowsgui" -o FileHasher-GUI.exe ./gui
@@ -20,7 +21,7 @@ import (
 
 	"github.com/Ausli/file-hasher/internal/cliargs"
 	"github.com/Ausli/file-hasher/internal/clipboard"
-	"github.com/Ausli/file-hasher/internal/compute"
+	"github.com/Ausli/file-hasher/internal/flow"
 	"github.com/Ausli/file-hasher/internal/format"
 	"github.com/Ausli/file-hasher/internal/platform"
 )
@@ -135,66 +136,54 @@ func main() {
 	}
 
 	// 哈希计算放到后台 goroutine：窗口先显示「正在计算…」+ 进度，算完后更新界面。
-	// 计算管线与命令行版共用 internal/compute：一次读盘、多算法并行（大文件不再每个算法各读一遍）。
+	// 计算与剪贴板补算编排与命令行版共用 internal/flow（底层走 internal/compute：
+	// 一次读盘、多算法并行）。
 	showWindow(base, func() displayData {
-		results := make([]displayRow, 0, len(algos))
-		computed := make(map[string]string, len(algos))
-		attempted := make(map[string]bool, len(algos))
-
-		// run 执行一轮计算并更新阶段提示与进度；失败时给该轮算法填错误行。
-		run := func(list []string, stage string) error {
-			setStage(stage)
-			gProgress.Store(0)
-			res, cerr := compute.File(compute.Options{
-				Path:       absPath,
-				FileSize:   info.Size(),
-				Algorithms: list,
-				ChunkSize:  opts.ChunkBytes, // 与命令行版默认块大小一致（默认 4 MB）
-				Progress:   updateProgress,
-			})
-			for _, a := range list {
-				attempted[a] = true
+		// 阶段提示文本与命令行版的补算/依次匹配文案保持同一套信息。
+		stageFor := func(r flow.Round) string {
+			if r.Initial {
+				return "正在计算 " + strings.Join(r.Algorithms, "、")
 			}
-			if cerr != nil {
-				for _, name := range list {
-					results = append(results, displayRow{name: name, value: "错误: " + cerr.Error()})
-				}
-				return cerr
+			var parts []string
+			if len(r.Explicit) > 0 {
+				parts = append(parts, "补算 "+strings.Join(r.Explicit, "、"))
 			}
-			for _, r := range res {
-				value := r.Hex
-				if r.Err != nil {
-					value = "错误: " + r.Err.Error()
-				} else {
-					computed[r.Name] = strings.ToUpper(r.Hex)
-				}
-				results = append(results, displayRow{name: r.Name, value: value})
+			if len(r.Bare) > 0 {
+				parts = append(parts, fmt.Sprintf("裸哈希依次匹配（第 %d/%d 轮）：%s", r.Index, r.Total, strings.Join(r.Bare, "、")))
 			}
-			return nil
+			return strings.Join(parts, "；")
 		}
 
-		if cerr := run(algos, "正在计算 "+strings.Join(algos, "、")); cerr == nil {
-			// 剪贴板比对：带前缀的缺失算法直接补算；裸十六进制按常见度依次匹配（命中即停）。
-			matcher := clipboard.NewMatcher(cands, computed, attempted)
-			for {
-				step := matcher.Next()
-				if step.Empty() {
-					break
-				}
-				var parts []string
-				if len(step.Explicit) > 0 {
-					parts = append(parts, "补算 "+strings.Join(step.Explicit, "、"))
-				}
-				if len(step.Bare) > 0 {
-					parts = append(parts, fmt.Sprintf("裸哈希依次匹配（第 %d/%d 轮）：%s", step.Round, step.Total, strings.Join(step.Bare, "、")))
-				}
-				if cerr = run(step.Algorithms, strings.Join(parts, "；")); cerr != nil {
-					break
-				}
+		var current []string
+		outcome, cerr := flow.Run(flow.Options{
+			Path:       absPath,
+			FileSize:   info.Size(),
+			Algorithms: algos,
+			ChunkSize:  opts.ChunkBytes, // 与命令行版默认块大小一致（默认 4 MB）
+			Candidates: func() []clipboard.Candidate { return cands },
+			OnRound: func(r flow.Round) {
+				current = r.Algorithms
+				setStage(stageFor(r))
+				gProgress.Store(0)
+			},
+			OnProgress: updateProgress,
+		})
+
+		results := make([]displayRow, 0, len(algos)+len(outcome.Results))
+		for _, r := range outcome.Results {
+			value := r.Hex
+			if r.Err != nil {
+				value = "错误: " + r.Err.Error()
+			}
+			results = append(results, displayRow{name: r.Name, value: value})
+		}
+		if cerr != nil {
+			for _, name := range current {
+				results = append(results, displayRow{name: name, value: "错误: " + cerr.Error()})
 			}
 		}
 
-		matched := clipboard.Match(cands, computed)
+		matched := outcome.Matched
 		var matchedNames []string
 		for i := range results {
 			if matched[results[i].name] {
