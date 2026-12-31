@@ -141,6 +141,158 @@ func TestDoWorkClipboardMissingBLAKE3(t *testing.T) {
 	}
 }
 
+// TestDoWorkClipboardBareSHA3StopsOnMatch 验证剪贴板裸 64 位哈希按长度依次匹配：
+// 默认算法（含 SHA256）不匹配后，第 1 轮补算 SHA3-256 命中即停，不再尝试 BLAKE3。
+func TestDoWorkClipboardBareSHA3StopsOnMatch(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hello.txt")
+	if err := os.WriteFile(path, []byte("hello world\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	withClipboardReader(t, func() (string, error) { return strings.ToLower(sha3_256Hello), nil })
+	opts := &options{
+		file:       path,
+		algorithms: []string{"MD5", "SHA256", "SHA512"},
+		chunkBytes: 4 << 20,
+	}
+	var code int
+	out := captureStdout(t, func() { code = doWork(opts, time.Now()) })
+	if code != 0 {
+		t.Fatalf("doWork = %d, want 0\n%s", code, out)
+	}
+	for _, want := range []string{
+		"剪贴板裸哈希按长度依次匹配（第 1/2 轮）：SHA3-256",
+		"✅ SHA3-256 一致（裸哈希按长度依次匹配）",
+		sha3_256Hello,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in output:\n%s", want, out)
+		}
+	}
+	for _, unwanted := range []string{"BLAKE3", blake3Hello, "第 2/2 轮", "\r"} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("unexpected %q in output:\n%s", unwanted, out)
+		}
+	}
+}
+
+// TestDoWorkClipboardBareBLAKE3SecondRound 验证裸 64 位哈希为 BLAKE3 值时依次走完两轮并命中。
+func TestDoWorkClipboardBareBLAKE3SecondRound(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hello.txt")
+	if err := os.WriteFile(path, []byte("hello world\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	withClipboardReader(t, func() (string, error) { return strings.ToLower(blake3Hello), nil })
+	opts := &options{
+		file:       path,
+		algorithms: []string{"MD5", "SHA256", "SHA512"},
+		chunkBytes: 4 << 20,
+	}
+	var code int
+	out := captureStdout(t, func() { code = doWork(opts, time.Now()) })
+	if code != 0 {
+		t.Fatalf("doWork = %d, want 0\n%s", code, out)
+	}
+	for _, want := range []string{
+		"剪贴板裸哈希按长度依次匹配（第 1/2 轮）：SHA3-256",
+		"剪贴板裸哈希按长度依次匹配（第 2/2 轮）：BLAKE3",
+		"✅ BLAKE3 一致（裸哈希按长度依次匹配）",
+		blake3Hello,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in output:\n%s", want, out)
+		}
+	}
+}
+
+// TestDoWorkClipboardBareSHA256NoExtraCompute 验证主计算已匹配时不做任何补算。
+func TestDoWorkClipboardBareSHA256NoExtraCompute(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hello.txt")
+	if err := os.WriteFile(path, []byte("hello world\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	withClipboardReader(t, func() (string, error) { return strings.ToLower(sha256Hello), nil })
+	opts := &options{
+		file:       path,
+		algorithms: []string{"MD5", "SHA256", "SHA512"},
+		chunkBytes: 4 << 20,
+	}
+	var code int
+	out := captureStdout(t, func() { code = doWork(opts, time.Now()) })
+	if code != 0 {
+		t.Fatalf("doWork = %d, want 0\n%s", code, out)
+	}
+	if !strings.Contains(out, "✅ SHA256 一致（裸哈希按长度依次匹配）") {
+		t.Errorf("missing SHA256 match:\n%s", out)
+	}
+	for _, unwanted := range []string{"依次匹配（第", "SHA3-256", "BLAKE3"} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("unexpected %q in output:\n%s", unwanted, out)
+		}
+	}
+}
+
+// TestDoWorkClipboardBareMismatch 验证裸哈希与同长度候选全部不匹配时的报告。
+func TestDoWorkClipboardBareMismatch(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hello.txt")
+	if err := os.WriteFile(path, []byte("hello world\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	withClipboardReader(t, func() (string, error) { return strings.Repeat("0", 64), nil })
+	opts := &options{
+		file:       path,
+		algorithms: []string{"MD5", "SHA256", "SHA512"},
+		chunkBytes: 4 << 20,
+	}
+	var code int
+	out := captureStdout(t, func() { code = doWork(opts, time.Now()) })
+	if code != 0 {
+		t.Fatalf("doWork = %d, want 0\n%s", code, out)
+	}
+	for _, want := range []string{
+		"剪贴板裸哈希按长度依次匹配（第 1/2 轮）：SHA3-256",
+		"剪贴板裸哈希按长度依次匹配（第 2/2 轮）：BLAKE3",
+		"❌ 裸哈希与同长度候选均不一致（已依次尝试: SHA256、SHA3-256、BLAKE3",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in output:\n%s", want, out)
+		}
+	}
+}
+
+// TestDoWorkClipboardBareMainMissingCommonFirst 验证主计算未包含最常见算法时，
+// 第 1 轮先补算最常见算法（SHA256），命中后不再尝试 SHA3-256 / BLAKE3。
+func TestDoWorkClipboardBareMainMissingCommonFirst(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hello.txt")
+	if err := os.WriteFile(path, []byte("hello world\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	withClipboardReader(t, func() (string, error) { return strings.ToLower(sha256Hello), nil })
+	opts := &options{
+		file:       path,
+		algorithms: []string{"MD5"},
+		chunkBytes: 4 << 20,
+	}
+	var code int
+	out := captureStdout(t, func() { code = doWork(opts, time.Now()) })
+	if code != 0 {
+		t.Fatalf("doWork = %d, want 0\n%s", code, out)
+	}
+	for _, want := range []string{
+		"剪贴板裸哈希按长度依次匹配（第 1/3 轮）：SHA256",
+		"✅ SHA256 一致（裸哈希按长度依次匹配）",
+		sha256Hello,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in output:\n%s", want, out)
+		}
+	}
+	for _, unwanted := range []string{"SHA3-256", "BLAKE3"} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("unexpected %q in output:\n%s", unwanted, out)
+		}
+	}
+}
+
 // TestDoWorkComputeErrorDoesNotWaitForClipboard 验证 compute.File 提前出错时直接返回，
 // 不等待仍在阻塞中的剪贴板读取；释放后后台 goroutine 可把结果写入带缓冲通道并退出。
 func TestDoWorkComputeErrorDoesNotWaitForClipboard(t *testing.T) {

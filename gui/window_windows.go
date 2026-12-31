@@ -269,6 +269,7 @@ var (
 		labels                     []rect
 		values                     []rect
 		clip                       rect
+		bar                        rect
 		copyAll, close             rect
 		errRect                    rect
 	}
@@ -431,7 +432,10 @@ func layout(clientW int32, hdc uintptr) {
 		}
 		gRects.clip = rect{pad, y, right, y + int32(20*s)}
 		y += int32(24 * s)
+		gRects.bar = rect{pad, y, right, y + int32(10*s)}
+		y += int32(22 * s)
 	} else {
+		gRects.bar = rect{}
 		for i, r := range gData.rows {
 			// 标签行：左侧算法名，右侧「复制」按钮
 			gRects.labels = append(gRects.labels, rect{pad, y, right - btnW - int32(12*s), y + labelH})
@@ -488,6 +492,7 @@ func layoutError(hdc uintptr, pad, right int32, s float64) {
 	gRects.values = gRects.values[:0]
 	gValueLines = gValueLines[:0]
 	gRects.clip = rect{}
+	gRects.bar = rect{}
 	gRects.copyAll = rect{}
 
 	bh := int32(32 * s)
@@ -539,15 +544,45 @@ func drawButton(hdc uintptr, b button, idx int, pal palette) {
 }
 
 func fillRoundRect(hdc uintptr, rc rect, color uint32) {
+	rad := int32(10 * gScale)
+	if h := rc.B - rc.T; rad > h {
+		rad = h
+	}
+	if w := rc.R - rc.L; rad > w {
+		rad = w
+	}
+	fillRoundRectEx(hdc, rc, rad, color)
+}
+
+func fillRoundRectEx(hdc uintptr, rc rect, ellipse int32, color uint32) {
 	br, _, _ := procCreateSolidBrush.Call(uintptr(color))
 	oldBrush, _, _ := procSelectObject.Call(hdc, br)
 	nullPen, _, _ := procGetStockObject.Call(nullPenStock)
 	oldPen, _, _ := procSelectObject.Call(hdc, nullPen)
-	rad := uintptr(int32(10 * gScale))
-	procRoundRect.Call(hdc, uintptr(rc.L), uintptr(rc.T), uintptr(rc.R), uintptr(rc.B), rad, rad)
+	procRoundRect.Call(hdc, uintptr(rc.L), uintptr(rc.T), uintptr(rc.R), uintptr(rc.B), uintptr(ellipse), uintptr(ellipse))
 	procSelectObject.Call(hdc, oldPen)
 	procSelectObject.Call(hdc, oldBrush)
 	procDeleteObject.Call(br)
+}
+
+// drawProgressBar 绘制进度条：圆角底槽 + 按百分比填充的强调色进度块。
+func drawProgressBar(hdc uintptr, rc rect, pct int, pal palette) {
+	if rc.R <= rc.L || rc.B <= rc.T {
+		return
+	}
+	ellipse := rc.B - rc.T
+	fillRoundRectEx(hdc, rc, ellipse, pal.divider)
+	if pct <= 0 {
+		return
+	}
+	w := int32(int64(rc.R-rc.L) * int64(pct) / 100)
+	if w < ellipse {
+		w = ellipse
+	}
+	if w > rc.R-rc.L {
+		w = rc.R - rc.L
+	}
+	fillRoundRectEx(hdc, rect{rc.L, rc.T, rc.L + w, rc.B}, ellipse, pal.accent)
 }
 
 func paint(hwnd uintptr) {
@@ -613,14 +648,22 @@ func paintContent(hdc uintptr, client rect) {
 			drawText(hdc, gFonts.ui, pal.accent, gRects.labels[i], gData.algos[i], dtLeft|dtSingleLine)
 			drawText(hdc, gFonts.mono, pal.muted, gRects.values[i], "计算中…", dtLeft|dtSingleLine)
 		}
-		pct := int64(0)
+		pct := 0
 		if gData.totalSize > 0 {
-			pct = gProgress.Load() * 100 / gData.totalSize
+			pct = int(gProgress.Load() * 100 / gData.totalSize)
 			if pct > 100 {
 				pct = 100
 			}
+			if pct < 0 {
+				pct = 0
+			}
 		}
-		drawText(hdc, gFonts.ui, pal.muted, gRects.clip, fmt.Sprintf("正在计算… %d%%", pct), dtLeft|dtSingleLine)
+		stage := currentStage()
+		if stage == "" {
+			stage = "正在计算"
+		}
+		drawText(hdc, gFonts.ui, pal.muted, gRects.clip, fmt.Sprintf("%s … %d%%", stage, pct), dtLeft|dtSingleLine|dtEndEllipsis)
+		drawProgressBar(hdc, gRects.bar, pct, pal)
 	} else {
 		// 匹配剪贴板的行整行高亮（浅绿圆角底 + 绿色文字），未匹配的保持原样
 		pad := int32(10 * gScale)

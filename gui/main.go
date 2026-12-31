@@ -127,6 +127,21 @@ func showError(title, msg string) {
 // gProgress 是已读字节数的最大值（各算法 goroutine 共用于进度显示）。
 var gProgress atomic.Int64
 
+// gStage 是计算中的阶段提示（如「正在计算 MD5、SHA256、SHA512」「裸哈希依次匹配（第 1/2 轮）：SHA3-256」）。
+// 后台计算 goroutine 写、窗口线程在定时器重绘时读，用 atomic.Value 避免数据竞争。
+var gStage atomic.Value
+
+func setStage(s string) { gStage.Store(s) }
+
+func currentStage() string {
+	if v := gStage.Load(); v != nil {
+		if s, ok := v.(string); ok {
+			return s
+		}
+	}
+	return ""
+}
+
 func updateProgress(v int64) {
 	for {
 		old := gProgress.Load()
@@ -172,7 +187,8 @@ func main() {
 		absPath = opts.file
 	}
 
-	// 剪贴板里的哈希：用于比对，并自动补上对应算法（与命令行版一致）
+	// 剪贴板里的哈希：带算法前缀的直接加入本次计算；裸十六进制候选在主计算后按常见度依次匹配
+	// （命中即停，不预先全算），由后台计算里的 clipboard.Matcher 调度。
 	var cands []clipboard.Candidate
 	clipRead := false
 	if !opts.noClipboard {
@@ -180,14 +196,16 @@ func main() {
 			clipRead = true
 			cands = clipboard.Parse(text)
 			for _, c := range cands {
-				if c.Algo != "" && !slices.Contains(opts.algorithms, c.Algo) {
-					opts.algorithms = append(opts.algorithms, c.Algo)
+				if c.Bare || c.Algo == "" || slices.Contains(opts.algorithms, c.Algo) {
+					continue
 				}
+				opts.algorithms = append(opts.algorithms, c.Algo)
 			}
 		}
 	}
 
 	algos := append([]string(nil), opts.algorithms...)
+	setStage("正在计算 " + strings.Join(algos, "、"))
 
 	base := displayData{
 		fileName:  info.Name(),
@@ -202,34 +220,63 @@ func main() {
 	// 哈希计算放到后台 goroutine：窗口先显示「正在计算…」+ 进度，算完后更新界面。
 	// 计算管线与命令行版共用 internal/compute：一次读盘、多算法并行（大文件不再每个算法各读一遍）。
 	showWindow(base, func() displayData {
-		results := make([]displayRow, len(algos))
-		res, cerr := compute.File(compute.Options{
-			Path:       absPath,
-			FileSize:   info.Size(),
-			Algorithms: algos,
-			ChunkSize:  4 << 20, // 与命令行版默认块大小一致
-			Progress:   updateProgress,
-		})
-		if cerr != nil {
-			for i, name := range algos {
-				results[i] = displayRow{name: name, value: "错误: " + cerr.Error()}
+		results := make([]displayRow, 0, len(algos))
+		computed := make(map[string]string, len(algos))
+		attempted := make(map[string]bool, len(algos))
+
+		// run 执行一轮计算并更新阶段提示与进度；失败时给该轮算法填错误行。
+		run := func(list []string, stage string) error {
+			setStage(stage)
+			gProgress.Store(0)
+			res, cerr := compute.File(compute.Options{
+				Path:       absPath,
+				FileSize:   info.Size(),
+				Algorithms: list,
+				ChunkSize:  4 << 20, // 与命令行版默认块大小一致
+				Progress:   updateProgress,
+			})
+			for _, a := range list {
+				attempted[a] = true
 			}
-		} else {
-			for i, r := range res {
+			if cerr != nil {
+				for _, name := range list {
+					results = append(results, displayRow{name: name, value: "错误: " + cerr.Error()})
+				}
+				return cerr
+			}
+			for _, r := range res {
 				value := r.Hex
 				if r.Err != nil {
 					value = "错误: " + r.Err.Error()
+				} else {
+					computed[r.Name] = strings.ToUpper(r.Hex)
 				}
-				results[i] = displayRow{name: r.Name, value: value}
+				results = append(results, displayRow{name: r.Name, value: value})
+			}
+			return nil
+		}
+
+		if cerr := run(algos, "正在计算 "+strings.Join(algos, "、")); cerr == nil {
+			// 剪贴板比对：带前缀的缺失算法直接补算；裸十六进制按常见度依次匹配（命中即停）。
+			matcher := clipboard.NewMatcher(cands, computed, attempted)
+			for {
+				step := matcher.Next()
+				if step.Empty() {
+					break
+				}
+				var parts []string
+				if len(step.Explicit) > 0 {
+					parts = append(parts, "补算 "+strings.Join(step.Explicit, "、"))
+				}
+				if len(step.Bare) > 0 {
+					parts = append(parts, fmt.Sprintf("裸哈希依次匹配（第 %d/%d 轮）：%s", step.Round, step.Total, strings.Join(step.Bare, "、")))
+				}
+				if cerr = run(step.Algorithms, strings.Join(parts, "；")); cerr != nil {
+					break
+				}
 			}
 		}
 
-		computed := make(map[string]string, len(results))
-		for _, r := range results {
-			if !strings.HasPrefix(r.value, "错误") {
-				computed[r.name] = r.value
-			}
-		}
 		matched := clipboard.Match(cands, computed)
 		var matchedNames []string
 		for i := range results {
@@ -247,10 +294,32 @@ func main() {
 			d.clipNote = strings.Join(matchedNames, "、") + " 与剪贴板一致"
 			d.clipOK = true
 		case clipRead && len(cands) > 0:
-			d.clipNote = "剪贴板里有哈希，但与计算结果不一致"
+			if bare := bareCandidateAlgos(cands); len(bare) > 0 {
+				d.clipNote = "剪贴板裸哈希与同长度候选（" + strings.Join(bare, "、") + "）均不一致"
+			} else {
+				d.clipNote = "剪贴板里有哈希，但与计算结果不一致"
+			}
 		case clipRead:
 			d.clipNote = "剪贴板里没有识别到哈希文本"
 		}
 		return d
 	})
+}
+
+// bareCandidateAlgos 收集裸十六进制候选（同长度有多个算法）的全部候选算法（去重、保持顺序）。
+func bareCandidateAlgos(cands []clipboard.Candidate) []string {
+	var out []string
+	seen := make(map[string]bool)
+	for _, c := range cands {
+		if !c.Bare || len(c.Algos) <= 1 {
+			continue
+		}
+		for _, a := range c.Algos {
+			if !seen[a] {
+				seen[a] = true
+				out = append(out, a)
+			}
+		}
+	}
+	return out
 }

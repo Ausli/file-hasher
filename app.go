@@ -36,7 +36,7 @@ type clipboardResult struct {
 var readClipboardText = platform.ReadClipboardText
 
 // doWork 是主流程：校验文件 → 启动剪贴板读取（与计算并发）→ 计算哈希 →
-// 若剪贴板含未预置算法则补算 → 输出结果与对比报告。
+// 剪贴板里带前缀的缺失算法直接补算，裸十六进制按常见度依次匹配（命中即停）→ 输出结果与对比报告。
 func doWork(opts *options, start time.Time) int {
 	info, err := os.Stat(opts.file)
 	if err != nil || info.IsDir() {
@@ -68,23 +68,24 @@ func doWork(opts *options, start time.Time) int {
 	// 执行哈希计算（先用请求/默认的算法列表，不等剪贴板）
 	printLine(styleCyan, fmt.Sprintf("🔍 开始计算哈希值（%s）...\n", strings.Join(opts.algorithms, "、")))
 	factory := newStateFactory()
+	bar := newProgressBar("计算哈希", info.Size())
 	results, readErr := compute.File(compute.Options{
 		Path:       absPath,
 		FileSize:   info.Size(),
 		Algorithms: opts.algorithms,
 		ChunkSize:  opts.chunkBytes,
 		NewState:   factory,
+		Progress:   bar.Update,
 	})
+	bar.Finish()
 	if readErr != nil {
 		printLine(styleRed, fmt.Sprintf("\n[错误] 读取文件失败: %s", readErr.Error()))
 		return 1
 	}
 
-	// 获取剪贴板结果；若里面的哈希文本带了未预置的算法（例如 sha1:xxxx），
-	// 此时文件已在页缓存里，再热补算缺的算法即可。
+	// 获取剪贴板结果
 	var clipCands []clipboard.Candidate
 	clipStatus := ""
-	var missing []string
 	if !opts.noClipboard {
 		cr := <-clipCh
 		if cr.err != nil {
@@ -93,43 +94,65 @@ func doWork(opts *options, start time.Time) int {
 			clipCands = cr.cands
 			if len(clipCands) == 0 {
 				clipStatus = "剪贴板里没有识别到哈希文本（支持 原始十六进制，或 sha256:xxxx 这类“算法:哈希”格式）"
-			} else {
-				have := make(map[string]bool, len(opts.algorithms))
-				for _, a := range opts.algorithms {
-					have[a] = true
-				}
-				for _, c := range clipCands {
-					if c.Algo != "" && !have[c.Algo] {
-						have[c.Algo] = true
-						missing = append(missing, c.Algo)
-					}
-				}
 			}
 		}
 	}
-	if len(missing) > 0 {
-		printLine(styleCyan, fmt.Sprintf("📋 剪贴板含未预置的算法（%s），补充计算中...\n", strings.Join(missing, "、")))
-		extra, extraErr := compute.File(compute.Options{
-			Path:       absPath,
-			FileSize:   info.Size(),
-			Algorithms: missing,
-			ChunkSize:  opts.chunkBytes,
-			NewState:   factory,
-		})
-		if extraErr != nil {
-			printLine(styleRed, fmt.Sprintf("\n[错误] 读取文件失败: %s", extraErr.Error()))
-			return 1
-		}
-		results = append(results, extra...)
-	}
 
-	// 汇总计算结果，并找出与剪贴板一致的算法
+	// 汇总主计算结果
 	computed := make(map[string]string, len(results))
 	for _, r := range results {
 		if r.Err == nil {
 			computed[r.Name] = strings.ToUpper(r.Hex)
 		}
 	}
+	attempted := make(map[string]bool, len(opts.algorithms))
+	for _, a := range opts.algorithms {
+		attempted[a] = true
+	}
+
+	// 剪贴板比对需要的算法：带前缀的直接补算；裸十六进制按常见度依次匹配（每轮推进一个候选算法，
+	// 命中即停）。同一轮的多个算法仍走一次读盘并行计算，避免多轮重读大文件。
+	matcher := clipboard.NewMatcher(clipCands, computed, attempted)
+	for {
+		step := matcher.Next()
+		if step.Empty() {
+			break
+		}
+		if len(step.Explicit) > 0 {
+			printLine(styleCyan, fmt.Sprintf("📋 剪贴板含未预置的算法（%s），补充计算中...\n", strings.Join(step.Explicit, "、")))
+		}
+		if len(step.Bare) > 0 {
+			printLine(styleCyan, fmt.Sprintf("🔎 剪贴板裸哈希按长度依次匹配（第 %d/%d 轮）：%s，计算中...\n", step.Round, step.Total, strings.Join(step.Bare, "、")))
+		}
+		label := "补算 " + strings.Join(step.Algorithms, "、")
+		if len(step.Bare) > 0 && len(step.Explicit) == 0 {
+			label = "依次匹配 " + strings.Join(step.Bare, "、")
+		}
+		bar := newProgressBar(label, info.Size())
+		extra, extraErr := compute.File(compute.Options{
+			Path:       absPath,
+			FileSize:   info.Size(),
+			Algorithms: step.Algorithms,
+			ChunkSize:  opts.chunkBytes,
+			NewState:   factory,
+			Progress:   bar.Update,
+		})
+		bar.Finish()
+		if extraErr != nil {
+			printLine(styleRed, fmt.Sprintf("\n[错误] 读取文件失败: %s", extraErr.Error()))
+			return 1
+		}
+		results = append(results, extra...)
+		for _, r := range extra {
+			if r.Err == nil {
+				computed[r.Name] = strings.ToUpper(r.Hex)
+			}
+		}
+		for _, a := range step.Algorithms {
+			attempted[a] = true
+		}
+	}
+
 	matched := clipboard.Match(clipCands, computed)
 
 	printResults(results, matched)

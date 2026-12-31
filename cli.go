@@ -160,8 +160,9 @@ func printHelp() {
               支持 sha256:xxxx、sha256=xxxx、SHA256 (文件名) = xxxx、裸十六进制、
               sha256sum 输出行（"哈希  文件名"）等格式；CRC32 需带算法前缀（如 crc32:xxxxxxxx），
               不支持裸 8 位十六进制。SHA3-224/256/384/512、BLAKE3 与 SHA-2 同长度，裸十六进制
-              仍按 SHA-2 识别，需带算法前缀（如 sha3-256:xxxxxxxx、blake3:xxxxxxxx）或 -a 指定。
-              剪贴板里出现了某个算法时会自动把它加入本次计算。
+              按长度从最常见算法开始依次匹配（SHA-2 → SHA-3 → BLAKE3，命中即停），也可带算法
+              前缀（如 sha3-256:xxxxxxxx、blake3:xxxxxxxx）或由 -a 指定。
+              剪贴板里带前缀但未计算的算法会自动加入本次计算。
   -FilePath <路径>         文件路径（位置参数亦可）
   -a, -Algorithms <列表>   指定要计算的算法，如 -a SHA1,SHA256
   -nopause                 结束时不等待按键（脚本/命令行调用）

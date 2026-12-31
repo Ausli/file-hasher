@@ -141,9 +141,24 @@ func NormalizeName(s string) (string, bool) {
 	return "", false
 }
 
-// NameFromHexLen 按十六进制摘要长度推断算法名；无法识别时返回 ""。
-// 同一长度对应多个算法时（如 SHA256 / SHA3-256 / BLAKE3 都是 64 位），返回 registry 中最先登记的算法，
-// 因此裸十六进制保持按 SHA-2 识别；SHA-3 / BLAKE3 需带算法前缀或由 -a 指定。
+// AlgorithmsForHexLen 返回十六进制摘要长度 n 对应的全部算法（按 registry 顺序，即常见度从高到低：
+// SHA-2 → SHA-3 → BLAKE3）。短摘要（n < 32，如 CRC32）不参与裸十六进制推断，返回 nil。
+// 同一长度对应多个算法时（如 64 位 = SHA256 / SHA3-256 / BLAKE3），剪贴板裸哈希按此顺序依次匹配。
+func AlgorithmsForHexLen(n int) []string {
+	if n < 32 {
+		return nil
+	}
+	var out []string
+	for _, s := range registry {
+		if s.hexLen == n {
+			out = append(out, s.name)
+		}
+	}
+	return out
+}
+
+// NameFromHexLen 按十六进制摘要长度推断最常见的算法名；无法识别时返回 ""。
+// 同长度有多个算法时返回 registry 中最先登记的算法（SHA-2），其余候选由剪贴板依次匹配。
 func NameFromHexLen(n int) string {
 	for _, s := range registry {
 		if s.hexLen == n {

@@ -115,6 +115,166 @@ func TestMatch(t *testing.T) {
 	}
 }
 
+// TestParseBareAlgos 验证裸十六进制候选携带同长度算法列表（按常见度排序），带前缀候选不是 Bare。
+func TestParseBareAlgos(t *testing.T) {
+	cases := []struct {
+		hex  string
+		want []string
+	}{
+		{strings.Repeat("a", 32), []string{"MD5"}},
+		{strings.Repeat("a", 40), []string{"SHA1"}},
+		{strings.Repeat("a", 56), []string{"SHA224", "SHA3-224"}},
+		{strings.Repeat("a", 64), []string{"SHA256", "SHA3-256", "BLAKE3"}},
+		{strings.Repeat("a", 96), []string{"SHA384", "SHA3-384"}},
+		{strings.Repeat("a", 128), []string{"SHA512", "SHA3-512"}},
+	}
+	for _, tc := range cases {
+		got := Parse(tc.hex)
+		if len(got) != 1 {
+			t.Fatalf("len=%d: expected 1 candidate, got %+v", len(tc.hex), got)
+		}
+		c := got[0]
+		if !c.Bare || c.Algo != tc.want[0] || c.RawAlgo != "" {
+			t.Fatalf("len=%d: unexpected candidate %+v", len(tc.hex), c)
+		}
+		if strings.Join(c.Algos, ",") != strings.Join(tc.want, ",") {
+			t.Fatalf("len=%d: algos = %v, want %v", len(tc.hex), c.Algos, tc.want)
+		}
+	}
+
+	for _, text := range []string{"sha3-256:" + sha3_256Hello, "blake3:" + blake3Hello, "SHA256 (f) = " + sha256Hello} {
+		got := Parse(text)
+		if len(got) != 1 || got[0].Bare || len(got[0].Algos) != 1 || got[0].Algo != got[0].Algos[0] {
+			t.Fatalf("%q: expected prefixed candidate, got %+v", text, got)
+		}
+	}
+}
+
+// TestMatchBare 验证裸哈希候选会比对同长度全部候选算法。
+func TestMatchBare(t *testing.T) {
+	cands := Parse(strings.ToLower(sha3_256Hello)) // 64 位裸哈希：SHA256 / SHA3-256 / BLAKE3
+	got := Match(cands, map[string]string{"SHA256": sha256Hello})
+	if len(got) != 0 {
+		t.Fatalf("SHA256 value differs, should not match: %+v", got)
+	}
+	got = Match(cands, map[string]string{"SHA256": sha256Hello, "SHA3-256": sha3_256Hello})
+	if !got["SHA3-256"] || got["SHA256"] || got["BLAKE3"] || len(got) != 1 {
+		t.Fatalf("unexpected matched set: %+v", got)
+	}
+}
+
+// TestMatcherSequential 验证依次匹配：从最常见开始、每轮推进一个、命中即停。
+func TestMatcherSequential(t *testing.T) {
+	// 64 位裸哈希（BLAKE3 值），主计算已算 SHA256（不匹配）：第 1 轮 SHA3-256，第 2 轮 BLAKE3。
+	cands := Parse(strings.ToLower(blake3Hello))
+	computed := map[string]string{"SHA256": sha256Hello}
+	attempted := map[string]bool{"SHA256": true}
+	m := NewMatcher(cands, computed, attempted)
+
+	step := m.Next()
+	if strings.Join(step.Algorithms, ",") != "SHA3-256" || strings.Join(step.Bare, ",") != "SHA3-256" || len(step.Explicit) != 0 {
+		t.Fatalf("round 1 step = %+v", step)
+	}
+	if step.Round != 1 || step.Total != 2 {
+		t.Fatalf("round 1 round/total = %d/%d, want 1/2", step.Round, step.Total)
+	}
+	computed["SHA3-256"] = sha3_256Hello
+	attempted["SHA3-256"] = true
+
+	step = m.Next()
+	if strings.Join(step.Algorithms, ",") != "BLAKE3" || step.Round != 2 || step.Total != 2 {
+		t.Fatalf("round 2 step = %+v", step)
+	}
+	computed["BLAKE3"] = blake3Hello
+	attempted["BLAKE3"] = true
+
+	if step = m.Next(); !step.Empty() {
+		t.Fatalf("expected finished, got %+v", step)
+	}
+}
+
+// TestMatcherStopsOnMatch 验证命中后不再推进后续候选算法。
+func TestMatcherStopsOnMatch(t *testing.T) {
+	cands := Parse(strings.ToLower(sha3_256Hello))
+	computed := map[string]string{"SHA256": sha256Hello}
+	attempted := map[string]bool{"SHA256": true}
+	m := NewMatcher(cands, computed, attempted)
+
+	step := m.Next()
+	if strings.Join(step.Algorithms, ",") != "SHA3-256" || step.Total != 2 {
+		t.Fatalf("round 1 step = %+v", step)
+	}
+	computed["SHA3-256"] = sha3_256Hello
+	attempted["SHA3-256"] = true
+	if step = m.Next(); !step.Empty() {
+		t.Fatalf("SHA3-256 matched, should stop without trying BLAKE3, got %+v", step)
+	}
+}
+
+// TestMatcherAlreadyComputed 验证主计算已匹配或已算的扩展算法匹配时不再补算。
+func TestMatcherAlreadyComputed(t *testing.T) {
+	// 裸 64 位 = SHA256 值，主计算已算 SHA256 → 不补算。
+	m := NewMatcher(Parse(strings.ToLower(sha256Hello)),
+		map[string]string{"SHA256": sha256Hello}, map[string]bool{"SHA256": true})
+	if step := m.Next(); !step.Empty() {
+		t.Fatalf("SHA256 already matched, got %+v", step)
+	}
+	// 用户指定了 -a BLAKE3（已算且匹配），即使它不是最常见算法也不再补算 SHA256/SHA3-256。
+	m = NewMatcher(Parse(strings.ToLower(blake3Hello)),
+		map[string]string{"BLAKE3": blake3Hello}, map[string]bool{"BLAKE3": true})
+	if step := m.Next(); !step.Empty() {
+		t.Fatalf("BLAKE3 already matched, got %+v", step)
+	}
+}
+
+// TestMatcherExplicitPrefix 验证带前缀缺失算法一轮补算（不参与依次轮次）。
+func TestMatcherExplicitPrefix(t *testing.T) {
+	m := NewMatcher(Parse("sha1:"+strings.ToLower(sha1Hello)), map[string]string{}, map[string]bool{})
+	step := m.Next()
+	if strings.Join(step.Algorithms, ",") != "SHA1" || strings.Join(step.Explicit, ",") != "SHA1" || len(step.Bare) != 0 {
+		t.Fatalf("step = %+v", step)
+	}
+	if step.Round != 1 || step.Total != 1 {
+		t.Fatalf("round/total = %d/%d, want 1/1", step.Round, step.Total)
+	}
+}
+
+// TestMatcherMultiBare 验证多个裸候选同轮各自推进一个算法（单轮并行）。
+func TestMatcherMultiBare(t *testing.T) {
+	cands := Parse(strings.Repeat("a", 64) + "\n" + strings.Repeat("b", 128))
+	computed := map[string]string{}
+	attempted := map[string]bool{}
+	m := NewMatcher(cands, computed, attempted)
+
+	step := m.Next()
+	if strings.Join(step.Algorithms, ",") != "SHA256,SHA512" || step.Round != 1 || step.Total != 3 {
+		t.Fatalf("round 1 step = %+v", step)
+	}
+	for _, a := range step.Algorithms {
+		attempted[a] = true
+		computed[a] = "00"
+	}
+	step = m.Next()
+	if strings.Join(step.Algorithms, ",") != "SHA3-256,SHA3-512" || step.Round != 2 || step.Total != 3 {
+		t.Fatalf("round 2 step = %+v", step)
+	}
+	for _, a := range step.Algorithms {
+		attempted[a] = true
+		computed[a] = "00"
+	}
+	step = m.Next()
+	if strings.Join(step.Algorithms, ",") != "BLAKE3" || step.Round != 3 || step.Total != 3 {
+		t.Fatalf("round 3 step = %+v", step)
+	}
+	for _, a := range step.Algorithms {
+		attempted[a] = true
+		computed[a] = "00"
+	}
+	if step = m.Next(); !step.Empty() {
+		t.Fatalf("expected finished, got %+v", step)
+	}
+}
+
 // TestPathological 病态剪贴板输入：不得超时/崩溃。
 func TestPathological(t *testing.T) {
 	inputs := []string{
@@ -153,20 +313,20 @@ var (
 func parseClipboardHashesRef(text string) []Candidate {
 	var out []Candidate
 	seen := make(map[string]bool)
-	add := func(algo, rawAlgo, hex string) {
+	add := func(algo, rawAlgo, hex string, bare bool, algos []string) {
 		hex = strings.ToUpper(hex)
 		key := algo + "|" + hex
 		if seen[key] {
 			return
 		}
 		seen[key] = true
-		out = append(out, Candidate{Algo: algo, RawAlgo: rawAlgo, Hex: hex})
+		out = append(out, Candidate{Algo: algo, RawAlgo: rawAlgo, Hex: hex, Bare: bare, Algos: algos})
 	}
 	addRaw := func(raw, hex string) {
 		if algo, ok := hashing.NormalizeName(raw); ok {
-			add(algo, raw, hex)
+			add(algo, raw, hex, false, []string{algo})
 		} else if looksLikeUnsupportedHash(raw) {
-			add("", raw, hex)
+			add("", raw, hex, false, nil)
 		}
 	}
 	// 阶段顺序与 Parse 一致：常规摘要 sep / BSD，然后短摘要（CRC32）sep / BSD。
@@ -215,8 +375,8 @@ func parseClipboardHashesRef(text string) []Candidate {
 		line = strings.TrimRight(line, "\r")
 		if m := refReClipHexLine.FindStringSubmatch(line); m != nil {
 			hex := m[1]
-			if algo := hashing.NameFromHexLen(len(hex)); algo != "" {
-				add(algo, "", hex)
+			if algos := hashing.AlgorithmsForHexLen(len(hex)); len(algos) > 0 {
+				add(algos[0], "", hex, true, algos)
 			}
 		}
 	}
@@ -283,12 +443,24 @@ func genRandomClipboardText(rng *rand.Rand) string {
 	return b.String()
 }
 
+func sameCandidate(a, b Candidate) bool {
+	if a.Algo != b.Algo || a.RawAlgo != b.RawAlgo || a.Hex != b.Hex || a.Bare != b.Bare || len(a.Algos) != len(b.Algos) {
+		return false
+	}
+	for i := range a.Algos {
+		if a.Algos[i] != b.Algos[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func diffCandidates(a, b []Candidate) string {
 	if len(a) != len(b) {
 		return fmt.Sprintf("len %d != %d\nref=%+v\ngot=%+v", len(a), len(b), a, b)
 	}
 	for i := range a {
-		if a[i] != b[i] {
+		if !sameCandidate(a[i], b[i]) {
 			return fmt.Sprintf("idx %d: %+v != %+v\nref=%+v\ngot=%+v", i, a[i], b[i], a, b)
 		}
 	}
@@ -322,6 +494,9 @@ func FuzzParseClipboard(f *testing.F) {
 			}
 			if len(c.Hex) < 32 || len(c.Hex) > 128 {
 				t.Fatalf("bad hex len %d", len(c.Hex))
+			}
+			if c.Bare && (len(c.Algos) == 0 || c.Algo != c.Algos[0]) {
+				t.Fatalf("bad bare candidate: %+v", c)
 			}
 		}
 		if msg := diffCandidates(parseClipboardHashesRef(s), got); msg != "" {

@@ -105,6 +105,25 @@ func printClipboardReport(status string, cands []clipboard.Candidate, computed m
 			platform.SetColor(styleDefault)
 			continue
 		}
+		if c.Bare && len(c.Algos) > 1 {
+			matched := ""
+			for _, a := range c.Algos {
+				if actual := computed[a]; actual != "" && strings.EqualFold(actual, c.Hex) {
+					matched = a
+					break
+				}
+			}
+			if matched != "" {
+				platform.SetColor(styleGreen)
+				fmt.Printf("   ✅ %s 一致（裸哈希按长度依次匹配）\n", matched)
+				platform.SetColor(styleDefault)
+			} else {
+				platform.SetColor(styleRed)
+				fmt.Printf("   ❌ 裸哈希与同长度候选均不一致（已依次尝试: %s；剪贴板: %s）\n", strings.Join(c.Algos, "、"), c.Hex)
+				platform.SetColor(styleDefault)
+			}
+			continue
+		}
 		actual := computed[c.Algo]
 		if actual == "" {
 			platform.SetColor(styleRed)

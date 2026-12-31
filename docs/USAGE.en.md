@@ -96,6 +96,7 @@ Copy the checksum text from a web page, a release page or a terminal — no need
 | Bare hex | `a948904f…` |
 
 - If the clipboard mentions an algorithm that wasn't computed (e.g. `sha1:…`), it is computed and matched automatically.
+- **Bare hex matches by length in order**: when one length maps to several algorithms (e.g. 64 digits = SHA256 / SHA3-256 / BLAKE3), already computed results are checked first; if none matches, the next candidate is computed one round at a time from the most common algorithm onward (SHA-2 → SHA-3 → BLAKE3) and stops on the first match, with a progress bar and `第 r/t 轮` (round r of t) notice.
 - If the clipboard holds an image, a file or no recognizable hash, it just prints a short notice without affecting the normal output.
 
 <details>
@@ -104,9 +105,9 @@ Copy the checksum text from a web page, a release page or a terminal — no need
 <br>
 
 - **Case, whitespace, line breaks**: ignored; an algorithm prefix embedded in a sentence is recognized too (e.g. `校验值 sha256:37b7… 请核对`).
-- **Bare hex**: algorithm inferred from length (32=MD5, 40=SHA1, 56=SHA224, 64=SHA256, 96=SHA384, 128=SHA512), and it must start the line (a leading `#` is allowed). SHA3-224/256/384/512 and BLAKE3 have the same lengths as SHA-2, so bare hex still maps to SHA-2; use an algorithm prefix (e.g. `sha3-256:…`, `blake3:…`) or `-a` for them.
+- **Bare hex**: algorithm inferred from length (32=MD5, 40=SHA1, 56=SHA224 / SHA3-224, 64=SHA256 / SHA3-256 / BLAKE3, 96=SHA384 / SHA3-384, 128=SHA512 / SHA3-512), and it must start the line (a leading `#` is allowed). When several algorithms share the length they are matched from the most common one onward: already computed results are checked first, then the next candidate is computed round by round and stops on the first match (with the default algorithms, a bare 64-digit hash checks SHA256 first, then computes SHA3-256, then BLAKE3 only if still unmatched). You can also use an algorithm prefix (e.g. `sha3-256:…`, `blake3:…`) or `-a`.
 - **CRC32**: IEEE 802.3 (the same algorithm as zlib / PKZIP; non-cryptographic). Only the prefixed, exactly 8-hex-digit form is recognized (`crc32:1a2b3c4d`, `CRC-32 = 1A2B3C4D`, `CRC32 (firmware.bin) = 1a2b3c4d`); **bare 8-digit hex is not recognized**, to avoid false positives in ordinary text.
-- **Results**: match → the row is highlighted + `✅ 与剪贴板一致`, and the summary shows `✅ SHA256 一致`; mismatch → `❌ SHA256 不一致（剪贴板: …）`.
+- **Results**: match → the row is highlighted + `✅ 与剪贴板一致`, and the summary shows `✅ SHA256 一致`; mismatch → `❌ SHA256 不一致（剪贴板: …）`; a bare hash that mismatches every same-length candidate shows `❌ 裸哈希与同长度候选均不一致（已依次尝试: …）`.
 - **Unsupported algorithms** (e.g. `blake2b:`): yellow notice, not an error.
 
 </details>
@@ -116,9 +117,9 @@ Copy the checksum text from a web page, a release page or a terminal — no need
 Windows-only graphical version (`gui/`, `windowsgui` subsystem, no console window), shipped with the Windows archive as `file-hasher-gui.exe`. It shares the same hashing implementations and argument semantics as the CLI; the window is custom-drawn with Win32 GDI, has no third-party dependencies, and runs from a single file.
 
 - **File info**: file name, full path, size, modification time
-- **Parallel computation + progress**: MD5 / SHA256 / SHA512 by default (`-a` selects others); the window opens immediately showing 「计算中…」 and a percentage per algorithm, then refreshes when background hashing finishes
+- **Parallel computation + progress bar**: MD5 / SHA256 / SHA512 by default (`-a` selects others); the window opens immediately showing 「计算中…」 per algorithm and a stage label with a graphical progress bar at the bottom (e.g. 「正在计算 … 45%」, 「裸哈希依次匹配（第 1/2 轮）：SHA3-256 … 45%」), then refreshes when background hashing finishes
 - **Copy**: one row per algorithm with a Copy button on the right; 「复制全部」 at the bottom copies `algorithm: hash` lines; a brief 「已复制 XXX」 toast appears after copying
-- **Clipboard matching**: same parsing rules as the CLI (algorithm prefixes, bare hex, `sha256sum` lines, ...); matching rows are highlighted and tagged `✓ 与剪贴板一致`, with a summary at the bottom; algorithms found in the clipboard but not requested are computed automatically
+- **Clipboard matching**: same parsing rules as the CLI (algorithm prefixes, bare hex, `sha256sum` lines, ...); bare hex is matched from the most common same-length algorithm onward (stops on first match) with a stage label and progress bar while computing; matching rows are highlighted and tagged `✓ 与剪贴板一致`, with a summary at the bottom; prefixed algorithms found in the clipboard but not requested are computed automatically
 - **Appearance**: follows the system light / dark theme (via `AppsUseLightTheme`), Win11 rounded corners and title bar color (DWM), DPI aware, button hover highlight, <kbd>Esc</kbd> to close; long hashes wrap automatically; with many algorithms or on a small screen the window height is capped to the work area and a vertical scrollbar appears
 - **Error display**: missing files or invalid arguments show an error window in the same style; read failures during hashing are shown on the affected algorithm row as `错误: …`
 

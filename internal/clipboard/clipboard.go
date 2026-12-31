@@ -10,8 +10,8 @@
 //     CRC32 等短摘要只支持带算法前缀且必须恰好等于摘要长度（CRC32 为 8 个）
 //   - sha256:xxxx / sha256 = xxxx / SHA256 (文件名) = xxxx / 裸十六进制 / sha256sum 输出行
 //   - 裸十六进制按长度推断算法（仅 32..128，裸 8 位十六进制不识别，避免误报）；
-//     SHA3-224/256/384/512、BLAKE3 等与 SHA-2 同长度的扩展算法只识别带算法前缀的写法，
-//     裸十六进制仍按 SHA-2 识别
+//     SHA3-224/256/384/512、BLAKE3 等与 SHA-2 同长度的扩展算法不需要前缀：
+//     同一长度对应多个算法时按常见度（SHA-2 → SHA-3 → BLAKE3）依次匹配，命中即停
 package clipboard
 
 import (
@@ -22,17 +22,35 @@ import (
 
 // Candidate 是从剪贴板文本里识别出的一个哈希候选。
 type Candidate struct {
-	Algo    string // 归一化后的算法名；空字符串表示识别到了算法前缀但暂不支持
-	RawAlgo string // 剪贴板里的原始写法
+	Algo    string // 归一化后的算法名（裸十六进制时为最常见算法）；空字符串表示识别到了算法前缀但暂不支持
+	RawAlgo string // 剪贴板里的原始写法；裸十六进制为空
 	Hex     string // 大写十六进制
+	// Bare 表示裸十六进制（无算法前缀，按长度推断）：同长度可能有多个算法（如 64 位 =
+	// SHA256 / SHA3-256 / BLAKE3），依次匹配时按 Algos 顺序从最常见开始尝试。
+	Bare  bool
+	Algos []string // 该候选可能对应的算法（按常见度排序）；带前缀候选为 [Algo]；不支持的算法为 nil
+}
+
+// Algorithms 返回该候选可能对应的算法（按常见度排序）；不支持的算法返回 nil。
+func (c Candidate) Algorithms() []string {
+	if len(c.Algos) > 0 {
+		return c.Algos
+	}
+	if c.Algo != "" {
+		return []string{c.Algo}
+	}
+	return nil
 }
 
 // Match 返回与剪贴板候选一致的算法集合（算法名 → true）。
+// 裸十六进制候选会检查同长度全部候选算法，任一算法与剪贴板值一致即标为匹配。
 func Match(cands []Candidate, computed map[string]string) map[string]bool {
 	matched := make(map[string]bool)
 	for _, c := range cands {
-		if c.Algo != "" && computed[c.Algo] != "" && strings.EqualFold(computed[c.Algo], c.Hex) {
-			matched[c.Algo] = true
+		for _, algo := range c.Algorithms() {
+			if computed[algo] != "" && strings.EqualFold(computed[algo], c.Hex) {
+				matched[algo] = true
+			}
 		}
 	}
 	return matched
@@ -288,20 +306,20 @@ func toUpperASCII(b byte) byte {
 func Parse(text string) []Candidate {
 	var out []Candidate
 	seen := make(map[string]bool)
-	add := func(algo, rawAlgo, hex string) {
+	add := func(algo, rawAlgo, hex string, bare bool, algos []string) {
 		hex = strings.ToUpper(hex)
 		key := algo + "|" + hex
 		if seen[key] {
 			return
 		}
 		seen[key] = true
-		out = append(out, Candidate{Algo: algo, RawAlgo: rawAlgo, Hex: hex})
+		out = append(out, Candidate{Algo: algo, RawAlgo: rawAlgo, Hex: hex, Bare: bare, Algos: algos})
 	}
 	addRaw := func(raw, hex string) {
 		if algo, ok := hashing.NormalizeName(raw); ok {
-			add(algo, raw, hex)
+			add(algo, raw, hex, false, []string{algo})
 		} else if looksLikeUnsupportedHash(raw) {
-			add("", raw, hex)
+			add("", raw, hex, false, nil)
 		}
 	}
 
@@ -346,8 +364,8 @@ func Parse(text string) []Candidate {
 		if j < len(line) && !isHSpace(line[j]) {
 			continue
 		}
-		if algo := hashing.NameFromHexLen(n); algo != "" {
-			add(algo, "", line[i:j])
+		if algos := hashing.AlgorithmsForHexLen(n); len(algos) > 0 {
+			add(algos[0], "", line[i:j], true, algos)
 		}
 	}
 	return out
