@@ -71,15 +71,19 @@ amd64 且 CPU 支持 AVX2+BMI1+BMI2（操作系统保存了 YMM 状态）时，S
 ```text
 file-hasher/
 ├── main.go / app.go          入口与流程编排（参数 → 菜单/帮助/计算 → 输出）
-├── cli.go                    参数解析、算法列表归一化、帮助文本
+├── cli.go                    帮助文本与 CLI 参数解析包装
 ├── output.go                 终端输出格式化（样式走 platform.Style）
+├── progress.go               终端进度条（仅真实控制台绘制）
 ├── internal/
-│   ├── compute/              计算管线：单读线程 + 每算法工作线程 + 读缓冲池（命令行版与 GUI 共用）
+│   ├── cliargs/              命令行参数解析（CLI 严格模式 / GUI 宽松模式共用）
+│   ├── flow/                 计算与剪贴板补算编排（主计算 → 补算/裸哈希依次匹配 → 汇总比对，CLI 与 GUI 共用）
+│   ├── compute/              计算管线：单读线程 + 每算法工作线程 + 读缓冲池（flow 底层，一次读盘多算法并行）
 │   ├── hashing/              算法注册表、Go 标准库适配（含 SHA-3）、BLAKE3 适配、翻译版 AVX2 SHA-2 汇编、CPU 特性检测、摘要状态机
 │   ├── blake3/               lukechampine.com/blake3 v1.5.3 的纯 Go 子集（仅 -tags purego 构建使用；见 UPSTREAM.md）
-│   ├── clipboard/            剪贴板文本解析与比对
+│   ├── clipboard/            剪贴板文本解析、匹配调度（Matcher）与比对
+│   ├── format/               展示层共用格式化（文件大小）
 │   ├── benchutil/            基准辅助（随机文件生成、页缓存驱逐；benchsha256 基准共用）
-│   └── platform/             终端/控制台、等待按键、剪贴板读取、Windows 右键菜单
+│   └── platform/             终端/控制台、等待按键、剪贴板读写、Windows 右键菜单（不依赖其它内部包）
 ├── gui/                      Windows 图形界面版（Win32 GDI 自绘，windowsgui 子系统；非 Windows 为空 main）
 ├── docs/                     文档与 README 界面截图（USAGE.md、USAGE.en.md、DEVELOPMENT.md、gui.png、gui-dark.png）
 ├── README.md / README.en.md  项目主页（中 / 英文，链接到 USAGE / DEVELOPMENT）
@@ -87,15 +91,16 @@ file-hasher/
 └── bench/openssl_bench.c     配对基准用的 OpenSSL 参考实现（仅 CI 基准工作流编译）
 ```
 
-依赖方向：main → internal/compute / internal/hashing / internal/clipboard / internal/platform；
-gui（仅 Windows）→ internal/compute / internal/hashing / internal/clipboard / internal/platform；
-compute → hashing；clipboard → hashing 只用到算法名归一化与长度映射，platform → hashing 只用到算法列表。
+依赖方向：main / gui（仅 Windows）→ internal/{cliargs,flow,format,compute,hashing,clipboard,platform}；
+flow → compute / clipboard / hashing；compute → hashing；clipboard → hashing（只用到算法名归一化与长度映射）；
+platform 不依赖其它内部包（右键菜单的算法列表由调用方传入），cliargs → hashing（只用到算法列表归一化）。
+CLI 与 GUI 只保留入口、参数解析调用与展示层适配，共享逻辑全部收敛在 internal/*。
 
 ## 工作原理
 
 1. `compute.File` 启动一个读线程 + 每个算法一个工作线程；读线程每读满一块（默认 4 MB）就把同一份数据发给所有工作线程，再读下一块（通道容量 2，内存有界），读盘与计算重叠；读缓冲循环复用（默认 4 块，引用计数归零后还给缓冲池），并按已知的 `fileSize` 裁剪（小文件块大小不超过文件大小、块数按需减少，避免白分配/清零 16 MB）。命令行版与 GUI 共用这条管线（GUI 通过可选的 `Progress` 回调驱动进度条）
 2. 每个工作线程用各自的哈希实例（AVX2 SHA-2、Go 标准库 SHA-3/MD5/SHA-1/CRC32 或 BLAKE3 库）增量更新，结束后输出大写十六进制
-3. 剪贴板文本用 O(n) 手写扫描（不用正则，避免超长/病态文本下的性能塌方）识别出 `(算法, 哈希)` 候选，与计算结果按算法比对（不区分大小写）；剪贴板读取/解析与哈希计算并发；常规摘要按 32..128 位十六进制解析，裸十六进制候选携带同长度算法列表（按常见度 SHA-2 → SHA-3 → BLAKE3），先比对已算结果，未命中由 `clipboard.Matcher` 按常见度每轮推进一个候选算法补算（同轮多个候选合并为一次读盘并行计算），命中即停；带前缀但未计算的算法（如 `sha1:xxxx`）在计算完成后于页缓存上直接补算；CRC32 等短摘要只接受带算法前缀且长度恰好的 8 位十六进制（裸 8 位不识别，避免误报）；CLI 与 GUI 在计算和补算时都显示进度（命令行进度条仅在真实控制台下绘制，GUI 为图形进度条 + 阶段文字）；一致的算法在输出时整行高亮
+3. 剪贴板文本用 O(n) 手写扫描（不用正则，避免超长/病态文本下的性能塌方）识别出 `(算法, 哈希)` 候选，与计算结果按算法比对（不区分大小写）；剪贴板读取/解析与哈希计算并发；常规摘要按 32..128 位十六进制解析，裸十六进制候选携带同长度算法列表（按常见度 SHA-2 → SHA-3 → BLAKE3），先比对已算结果，未命中由 `clipboard.Matcher` 按常见度每轮推进一个候选算法补算（同轮多个候选合并为一次读盘并行计算），命中即停；带前缀但未计算的算法（如 `sha1:xxxx`）在计算完成后于页缓存上直接补算；CRC32 等短摘要只接受带算法前缀且长度恰好的 8 位十六进制（裸 8 位不识别，避免误报）；主计算与补算/依次匹配的轮次编排统一由 `internal/flow` 完成，CLI 与 GUI 只通过回调更新进度条/阶段文字；一致的算法在输出时整行高亮
 
 ## 环境变量
 
