@@ -1,7 +1,8 @@
 // Package hashing 提供文件哈希工具用到的摘要算法状态机：
 //   - 算法注册表（规范名、别名、十六进制长度、默认构造）——算法元数据的唯一来源；
-//   - Go 标准库摘要的适配（NewStdState；SHA-3 使用 Go 1.24+ 标准库 crypto/sha3，
-//     BLAKE3 使用第三方纯 Go + 汇编实现 lukechampine.com/blake3）；
+//   - Go 标准库摘要的适配（NewStdState；SHA-3 使用 Go 1.24+ 标准库 crypto/sha3）；
+//   - BLAKE3 使用 lukechampine.com/blake3 v1.5.3（MIT）：正常构建走其 AVX2/AVX-512/NEON
+//     汇编；`-tags purego` 改用内置的纯 Go 子集（internal/blake3），不编译任何汇编与 cpuid；
 //   - amd64 上的翻译版 AVX2 SHA-2 压缩函数（sha256_openssl_avx2_amd64.s /
 //     sha512_openssl_avx2_amd64.s）及 CPU 特性检测（cpu_amd64.go / native_amd64.go）。
 //
@@ -19,8 +20,6 @@ import (
 	"hash"
 	"hash/crc32"
 	"strings"
-
-	"lukechampine.com/blake3"
 )
 
 // State 是增量哈希状态机（与 hash.Hash 类似，但 Write 返回 error、Sum 调用后状态结束）。
@@ -53,9 +52,10 @@ var registry = []algSpec{
 	{name: "SHA3-256", aliases: []string{"SHA3256"}, hexLen: 64, newStd: func() hash.Hash { return sha3.New256() }},
 	{name: "SHA3-384", aliases: []string{"SHA3384"}, hexLen: 96, newStd: func() hash.Hash { return sha3.New384() }},
 	{name: "SHA3-512", aliases: []string{"SHA3512"}, hexLen: 128, newStd: func() hash.Hash { return sha3.New512() }},
-	// BLAKE3 是扩展算法（默认 256 位输出），使用第三方纯 Go + 汇编实现 lukechampine.com/blake3；
-	// 与 SHA256 / SHA3-256 同为 64 位十六进制，裸值仍按 SHA-2 识别，需带前缀（blake3:）或 -a 指定。
-	{name: "BLAKE3", aliases: []string{"BLAKE3"}, hexLen: 64, newStd: func() hash.Hash { return blake3.New(32, nil) }},
+	// BLAKE3 是扩展算法（默认 256 位输出）：正常构建用 lukechampine.com/blake3 的汇编实现，
+	// -tags purego 用内置的纯 Go 子集（internal/blake3）；与 SHA256 / SHA3-256 同为 64 位
+	// 十六进制，裸值仍按 SHA-2 识别，需带前缀（blake3:）或 -a 指定。
+	{name: "BLAKE3", aliases: []string{"BLAKE3"}, hexLen: 64, newStd: newBLAKE3},
 	// CRC32 是可选的非加密校验（IEEE 802.3 / zlib / PKZIP 同一算法），不加入默认列表。
 	{name: "CRC32", aliases: []string{"CRC32", "CRC32IEEE", "CRC32ISOHDLC"}, hexLen: 8, newStd: func() hash.Hash { return crc32.NewIEEE() }},
 }
@@ -174,7 +174,7 @@ func ShortAlgorithmKeys() []string {
 	return out
 }
 
-// NewStdState 返回注册表默认实现（Go 标准库摘要；BLAKE3 为第三方纯 Go 实现）的状态；未知算法返回错误。
+// NewStdState 返回注册表默认实现（Go 标准库摘要；BLAKE3 为内置的纯 Go/汇编实现）的状态；未知算法返回错误。
 func NewStdState(name string) (State, error) {
 	spec := lookup(name)
 	if spec == nil {

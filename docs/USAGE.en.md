@@ -225,11 +225,17 @@ $env:CGO_ENABLED = "0"; go build -trimpath -ldflags "-s -w" -o file-hasher.exe .
 $env:CGO_ENABLED = "0"; go build -trimpath -ldflags "-s -w -H=windowsgui" -o file-hasher-gui.exe ./gui
 ```
 
+Pure-Go build (no assembly at all; BLAKE3 also uses its generic pure-Go path):
+
+```sh
+CGO_ENABLED=0 go build -tags purego -trimpath -ldflags "-s -w" -o file-hasher .
+```
+
 ## License
 
 Main project: [MIT](../LICENSE) (© richsnow).
 
-Third-party code: `internal/hashing/sha256_openssl_avx2_amd64.s` and `internal/hashing/sha512_openssl_avx2_amd64.s` are translated from OpenSSL 4.1.1 (Apache-2.0; upstream tag/commit, generation commands, original assembly SHA-256 and change notes are in [NOTICE](../NOTICE)); full license text in [APACHE-LICENSE-2.0.txt](../APACHE-LICENSE-2.0.txt). BLAKE3 uses `lukechampine.com/blake3` v1.5.3 (MIT, with indirect dependency `github.com/klauspost/cpuid/v2`, MIT); copyright and full license text are in [NOTICE](../NOTICE).
+Third-party code: `internal/hashing/sha256_openssl_avx2_amd64.s` and `internal/hashing/sha512_openssl_avx2_amd64.s` are translated from OpenSSL 4.1.1 (Apache-2.0; upstream tag/commit, generation commands, original assembly SHA-256 and change notes are in [NOTICE](../NOTICE)); full license text in [APACHE-LICENSE-2.0.txt](../APACHE-LICENSE-2.0.txt). BLAKE3 uses `lukechampine.com/blake3` v1.5.3 in normal builds (MIT, with indirect dependency `github.com/klauspost/cpuid/v2`, MIT); `-tags purego` builds use a vendored pure-Go subset under `internal/blake3` (MIT, see `internal/blake3/UPSTREAM.md`); copyright and full license text are in [NOTICE](../NOTICE).
 
 ---
 

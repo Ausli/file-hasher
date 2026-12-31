@@ -225,11 +225,17 @@ $env:CGO_ENABLED = "0"; go build -trimpath -ldflags "-s -w" -o file-hasher.exe .
 $env:CGO_ENABLED = "0"; go build -trimpath -ldflags "-s -w -H=windowsgui" -o file-hasher-gui.exe ./gui
 ```
 
+纯 Go 构建（不编译任何汇编，BLAKE3 也走通用纯 Go 实现）：
+
+```sh
+CGO_ENABLED=0 go build -tags purego -trimpath -ldflags "-s -w" -o file-hasher .
+```
+
 ## 许可证
 
 主项目采用 [MIT](../LICENSE) 许可证（© richsnow）。
 
-第三方代码：`internal/hashing/sha256_openssl_avx2_amd64.s`、`internal/hashing/sha512_openssl_avx2_amd64.s` 翻译自 OpenSSL 4.1.1（Apache-2.0；上游 tag/commit、生成命令、原始汇编 SHA-256 与修改说明见 [NOTICE](../NOTICE)），许可证全文见 [APACHE-LICENSE-2.0.txt](../APACHE-LICENSE-2.0.txt)。BLAKE3 使用 `lukechampine.com/blake3` v1.5.3（MIT，间接依赖 `github.com/klauspost/cpuid/v2`，MIT），版权与许可证全文见 [NOTICE](../NOTICE)。
+第三方代码：`internal/hashing/sha256_openssl_avx2_amd64.s`、`internal/hashing/sha512_openssl_avx2_amd64.s` 翻译自 OpenSSL 4.1.1（Apache-2.0；上游 tag/commit、生成命令、原始汇编 SHA-256 与修改说明见 [NOTICE](../NOTICE)），许可证全文见 [APACHE-LICENSE-2.0.txt](../APACHE-LICENSE-2.0.txt)。BLAKE3 正常构建使用 `lukechampine.com/blake3` v1.5.3（MIT，间接依赖 `github.com/klauspost/cpuid/v2`，MIT），`-tags purego` 使用其纯 Go 子集副本 `internal/blake3`（MIT，见 `internal/blake3/UPSTREAM.md`），版权与许可证全文见 [NOTICE](../NOTICE)。
 
 ---
 

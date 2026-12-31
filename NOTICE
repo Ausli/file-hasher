@@ -84,15 +84,18 @@ internal/hashing/sha512_openssl_avx2_amd64.s
 ========================================================================
 BLAKE3 implementation (Go module)
 
-lukechampine.com/blake3 v1.5.3 (https://lukechampine.com/blake3)
+lukechampine.com/blake3 v1.5.3 (https://github.com/lukechampine/blake3)
   Copyright (c) 2020 Luke Champine
-  Used by internal/hashing for the BLAKE3 algorithm.
+  Used by internal/hashing for BLAKE3 in normal builds; a pure-Go subset is
+  vendored under internal/blake3 for -tags purego builds (internal import paths
+  and the generic compressor without build tags; see internal/blake3/UPSTREAM.md).
 
 github.com/klauspost/cpuid/v2 v2.0.9 (https://github.com/klauspost/cpuid)
   Copyright (c) 2015 Klaus Post
-  Indirect dependency of lukechampine.com/blake3 (CPU feature detection).
+  Indirect dependency of lukechampine.com/blake3 (CPU feature detection in
+  normal builds; not compiled with -tags purego).
 
-Both modules are licensed under the MIT License:
+Both are licensed under the MIT License:
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

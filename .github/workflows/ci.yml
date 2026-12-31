@@ -191,7 +191,7 @@ jobs:
       - name: go test -race
         run: go test -race ./...
 
-  # ---------- purego 回退路径（不编译任何 amd64 汇编） ----------
+  # ---------- purego 回退路径（不编译任何汇编；BLAKE3 走通用纯 Go） ----------
   test-purego:
     name: purego build & test (ubuntu-latest)
     if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
@@ -214,6 +214,23 @@ jobs:
       - name: go test -tags purego
         run: go test -tags purego ./...
 
+      - name: Verify purego has no assembly or cpuid
+        shell: bash
+        run: |
+          set -euo pipefail
+          if go list -tags purego -deps ./... | grep -qx 'github.com/klauspost/cpuid/v2'; then
+            echo "purego build must not depend on github.com/klauspost/cpuid/v2"
+            exit 1
+          fi
+          if go list -tags purego -deps ./... | grep -qx 'lukechampine.com/blake3'; then
+            echo "purego build must not depend on lukechampine.com/blake3"
+            exit 1
+          fi
+          if [ -n "$(go list -tags purego -f '{{join .SFiles " "}}' ./internal/blake3/guts)" ]; then
+            echo "purego build must not include assembly files in internal/blake3/guts"
+            exit 1
+          fi
+
       - name: Build & smoke test (-tags purego)
         shell: bash
         run: |
@@ -223,6 +240,9 @@ jobs:
           OUT=$(HASH_DEBUG=1 ./file-hasher sample.txt -nopause -noclipboard)
           echo "$OUT"
           echo "$OUT" | grep -q "A948904F2F0F479B8F8197694B30184B0D2ED1C1CD2A1EC0FB85D299A192A447"
+          OUT_B3=$(./file-hasher sample.txt -a BLAKE3 -nopause -noclipboard)
+          echo "$OUT_B3"
+          echo "$OUT_B3" | grep -q "DC5A4EDB8240B018124052C330270696F96771A63B45250A5C17D3000E823355"
 
   # ---------- GOAMD64 微架构基线 ----------
   test-goamd64:

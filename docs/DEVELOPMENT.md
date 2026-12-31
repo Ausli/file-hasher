@@ -48,11 +48,11 @@ CI 配对实测（GitHub Actions Linux runner；同机 ABCCBA 正逆序配对，
 256 MB 文件，默认三算法（MD5 + SHA256 + SHA512），i5-9300H（4 核，无 SHA-NI）端到端约 0.69–0.80 s（受 CPU 频率/温度影响较大）；纯 Go+AVX2 路径与之前的 OpenSSL / 混合引擎实测差距在 ±3% 以内。
 
 - MD5 / SHA-1 / SHA-2 的单条消息是 Merkle–Damgård 串行链，SHA-3 的海绵结构同样串行，**单个文件的同一个算法无法拆到多核**；能并行的只有不同算法，所以总耗时 ≈ 最慢那个算法（通常是无 SHA-NI 时的 SHA-256 或 SHA-512）的单核速度
-- BLAKE3 已作为扩展算法提供（第三方纯 Go + 汇编实现，单线程流式吞吐高；摘要与标准 SHA-2 不兼容，不加入默认列表）；批量多文件时也可按文件并行
+- BLAKE3 已作为扩展算法提供（正常构建用 lukechampine.com/blake3 v1.5.3 的 AVX2/AVX-512/NEON 汇编；`-tags purego` 用内置的同源纯 Go 子集；摘要与标准 SHA-2 不兼容，不加入默认列表）；批量多文件时也可按文件并行
 
 ### 3. 运行时调度策略
 
-amd64 且 CPU 支持 AVX2+BMI1+BMI2（操作系统保存了 YMM 状态）时，SHA-224/256/384/512 走翻译自 OpenSSL 4.1.1 的 AVX2 汇编，比 Go 标准库快约 10–20%；若 CPU 带 SHA-NI，SHA-224/256 让位给 Go 标准库的 SHA-NI 汇编（1.5–2 GB/s）。其余情况——MD5、SHA-1、SHA-3（`crypto/sha3`）、CRC32，以及非 amd64、不支持 AVX2 的 CPU 或 `-tags purego` 构建——一律走 Go 标准库；BLAKE3 固定使用第三方 `lukechampine.com/blake3`（内部按 CPU 特性选择 AVX2/AVX-512/NEON 汇编或纯 Go）。
+amd64 且 CPU 支持 AVX2+BMI1+BMI2（操作系统保存了 YMM 状态）时，SHA-224/256/384/512 走翻译自 OpenSSL 4.1.1 的 AVX2 汇编，比 Go 标准库快约 10–20%；若 CPU 带 SHA-NI，SHA-224/256 让位给 Go 标准库的 SHA-NI 汇编（1.5–2 GB/s）。其余情况——MD5、SHA-1、SHA-3（`crypto/sha3`）、CRC32，以及非 amd64、不支持 AVX2 的 CPU 或 `-tags purego` 构建——一律走 Go 标准库；BLAKE3 正常构建使用 `lukechampine.com/blake3` v1.5.3（按 CPU 特性选择 AVX2/AVX-512/NEON 汇编），`-tags purego` 改用内置的同源纯 Go 子集（`internal/blake3`），不编译上游模块、任何汇编与 `cpuid`。
 
 | 平台 / CPU 特性 | SHA224 / SHA256 | SHA384 / SHA512 | 说明 |
 | :--- | :--- | :--- | :--- |
@@ -61,10 +61,10 @@ amd64 且 CPU 支持 AVX2+BMI1+BMI2（操作系统保存了 YMM 状态）时，S
 | amd64 + Intel SHA-512 扩展（`vsha512rnds2/msg1/msg2`） | 有 SHA-NI 时走标准库，否则 AVX2 汇编 | 翻译版 AVX2 汇编（约 650 MB/s） | 不再使用外部 OpenSSL DLL，不再有 OpenSSL 的硬件加速路径 |
 | Apple Silicon（arm64） | Go 标准库（硬件 SHA-2 指令，可达 1.5–2 GB/s） | Go 标准库 | 非 amd64，不编译 AVX2 汇编 |
 | 所有平台（SHA-3） | Go 标准库 `crypto/sha3` | Go 标准库 `crypto/sha3` | SHA3-224/256/384/512 不参与 AVX2 调度，固定走 Go 标准库 |
-| 所有平台（BLAKE3） | `lukechampine.com/blake3` | 同一实现 | 第三方纯 Go + 汇编库，运行时按自身 CPU 检测选择路径，不参与本项目的 AVX2 SHA-2 调度 |
-| 其他平台（非 amd64、不支持 AVX2 的 amd64、`-tags purego`） | Go 标准库 | Go 标准库 | MD5 / SHA-1 / SHA-3 / CRC32 一律走 Go 标准库 |
+| 所有平台（BLAKE3） | 正常：lukechampine.com/blake3（AVX2/AVX-512/NEON）；`-tags purego`：内置纯 Go 子集 | 同左 | 不参与本项目的 AVX2 SHA-2 调度；`-tags purego` 不编译上游模块、任何汇编与 `cpuid` |
+| 其他平台（非 amd64、不支持 AVX2 的 amd64、`-tags purego`） | Go 标准库 | Go 标准库 | MD5 / SHA-1 / SHA-3 / CRC32 一律走 Go 标准库；BLAKE3 走通用纯 Go |
 
-零外部 C 库 / OpenSSL DLL 依赖，Windows、Linux、macOS 行为一致。唯一的第三方 Go 模块是 `lukechampine.com/blake3` v1.5.3（MIT，间接依赖 `github.com/klauspost/cpuid/v2`，MIT）。
+零外部 C 库 / OpenSSL DLL 依赖，Windows、Linux、macOS 行为一致。第三方 Go 模块为 `lukechampine.com/blake3` v1.5.3（MIT，仅正常构建）及其间接依赖 `github.com/klauspost/cpuid/v2` v2.0.9（MIT，仅正常构建的 BLAKE3 CPU 检测）；`-tags purego` 只编译内置的同源纯 Go 子集 `internal/blake3`（改动见 `internal/blake3/UPSTREAM.md`），不编译上述模块。
 
 ## 项目结构
 
@@ -76,6 +76,7 @@ file-hasher/
 ├── internal/
 │   ├── compute/              计算管线：单读线程 + 每算法工作线程 + 读缓冲池（命令行版与 GUI 共用）
 │   ├── hashing/              算法注册表、Go 标准库适配（含 SHA-3）、BLAKE3 适配、翻译版 AVX2 SHA-2 汇编、CPU 特性检测、摘要状态机
+│   ├── blake3/               lukechampine.com/blake3 v1.5.3 的纯 Go 子集（仅 -tags purego 构建使用；见 UPSTREAM.md）
 │   ├── clipboard/            剪贴板文本解析与比对
 │   ├── benchutil/            基准辅助（随机文件生成、页缓存驱逐；benchsha256 基准共用）
 │   └── platform/             终端/控制台、等待按键、剪贴板读取、Windows 右键菜单
@@ -114,7 +115,7 @@ go test -run 'TestASM' -v ./internal/hashing
 # 竞态检测
 go test -race ./...
 
-# purego 回退路径（不编译项目自身的 amd64 SHA-2 汇编；BLAKE3 第三方库仍按其自身 CPU 检测选择路径）
+# purego 回退路径（不编译任何汇编；BLAKE3 走通用纯 Go，且不依赖 cpuid）
 go test -tags purego ./...
 ```
 
@@ -162,7 +163,7 @@ go test -tags benchsha256 -run '^$' -bench '^BenchmarkCLI$' -benchtime=10x -v .
 | `test-windows` | `windows-latest`（x64） | `go vet` + 单元测试 + 冒烟测试（核对 `hello world\n` 的 MD5/SHA256/SHA512、`-FilePath` 写法、文件不存在时返回非 0）；同时构建图形版 `file-hasher-gui.exe`（`-H=windowsgui`） |
 | `test-unix` | `ubuntu-latest`（amd64）、`ubuntu-24.04-arm`（arm64）、`macos-26-intel`（Intel） | 每个架构各测一个最新版：同样的 `go vet` + 单元测试 + 冒烟测试。`ubuntu-latest` 上额外做生成器一致性校验：`go run ./tools/genbench` 后 `git diff --exit-code internal/hashing/sha256_avx2_bench_amd64.s`，保证基准变体汇编与生成器同步。macOS Apple Silicon 的 `macos-latest` 因托管 runner 近期经常无法分配，暂时从矩阵移除，等 GitHub 官方扩容后再加回 |
 | `test-race` | `ubuntu-latest` | `go test -race ./...` |
-| `test-purego` | `ubuntu-latest` | `go vet/test -tags purego ./...` + 纯 Go 回退二进制冒烟 |
+| `test-purego` | `ubuntu-latest` | `go vet/test -tags purego ./...` + 纯 Go 回退二进制冒烟（含 BLAKE3）；校验 purego 依赖不含 `cpuid` 与上游 `lukechampine.com/blake3`、内置 blake3 不含汇编文件 |
 | `test-goamd64` | `ubuntu-latest` | `GOAMD64=v1/v2/v3` 三种微架构基线各跑一遍 `go vet` + `go test` |
 | `test-qemu-cpus` | `ubuntu-latest` | 用 `qemu-x86_64` 分别模拟 `qemu64`（无 AVX2）、`Haswell`（AVX2+BMI2 无 SHA-NI）、`Icelake-Server`（带 SHA-NI）、`max`，跑 internal/hashing 的哈希测试与根包/计算管线（internal/compute）/剪贴板测试，再做二进制冒烟，覆盖检测分支（无 AVX2 回退标准库 / AVX2 汇编 / 有 SHA-NI 交给标准库） |
 | `fuzz-smoke` | `ubuntu-latest` | `FuzzSHA256AVX2`、`FuzzSHA224AVX2`、`FuzzSHA512AVX2`、`FuzzParseClipboard`、`FuzzParseArgs` 各 fuzz 25 秒 |
@@ -176,4 +177,4 @@ go test -tags benchsha256 -run '^$' -bench '^BenchmarkCLI$' -benchtime=10x -v .
 
 ## 许可证与第三方代码
 
-项目采用 [MIT 许可证](../LICENSE)。两个 AVX2 SHA-2 汇编文件翻译自 OpenSSL 4.1.1（Apache-2.0），归属与上游信息见 [NOTICE](../NOTICE) 和 [APACHE-LICENSE-2.0.txt](../APACHE-LICENSE-2.0.txt)；SHA-3 直接使用 Go 标准库 `crypto/sha3`；BLAKE3 使用 `lukechampine.com/blake3` v1.5.3（MIT，间接依赖 `github.com/klauspost/cpuid/v2`，MIT），版权与许可证全文已写入 [NOTICE](../NOTICE)；[README](../README.md#许可证) 的许可证段也有摘要。
+项目采用 [MIT 许可证](../LICENSE)。两个 AVX2 SHA-2 汇编文件翻译自 OpenSSL 4.1.1（Apache-2.0），归属与上游信息见 [NOTICE](../NOTICE) 和 [APACHE-LICENSE-2.0.txt](../APACHE-LICENSE-2.0.txt)；SHA-3 直接使用 Go 标准库 `crypto/sha3`；BLAKE3 正常构建使用 `lukechampine.com/blake3` v1.5.3（MIT，间接依赖 `github.com/klauspost/cpuid/v2` v2.0.9，MIT），`-tags purego` 使用其纯 Go 子集副本 `internal/blake3`（MIT，改动见 [internal/blake3/UPSTREAM.md](../internal/blake3/UPSTREAM.md)），版权与许可证全文已写入 [NOTICE](../NOTICE)；[README](../README.md#许可证) 的许可证段也有摘要。

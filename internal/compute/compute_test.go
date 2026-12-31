@@ -23,7 +23,6 @@ import (
 	"time"
 
 	"github.com/Ausli/file-hasher/internal/hashing"
-	"lukechampine.com/blake3"
 )
 
 const (
@@ -146,8 +145,6 @@ func TestFileChunkBoundaries(t *testing.T) {
 	s3_256 := sha3.Sum256(data)
 	s3_384 := sha3.Sum384(data)
 	s3_512 := sha3.Sum512(data)
-	b3 := blake3.New(32, nil)
-	b3.Write(data)
 	want := map[string]string{
 		"MD5":      strings.ToUpper(hex.EncodeToString(m[:])),
 		"SHA1":     strings.ToUpper(hex.EncodeToString(s1[:])),
@@ -159,7 +156,7 @@ func TestFileChunkBoundaries(t *testing.T) {
 		"SHA3-256": strings.ToUpper(hex.EncodeToString(s3_256[:])),
 		"SHA3-384": strings.ToUpper(hex.EncodeToString(s3_384[:])),
 		"SHA3-512": strings.ToUpper(hex.EncodeToString(s3_512[:])),
-		"BLAKE3":   strings.ToUpper(hex.EncodeToString(b3.Sum(nil))),
+		"BLAKE3":   "E9B35D5351187574A4AA44764F2E21FAC9F6CC1552E6A1A12B9AF78290E8A497",
 		"CRC32":    fmt.Sprintf("%08X", crc32.ChecksumIEEE(data)),
 	}
 	for _, r := range results {
