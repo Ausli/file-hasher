@@ -2,7 +2,7 @@
 
 # file-hasher
 
-Single-file, zero-dependency file hash checker with automatic clipboard matching
+Single-file, zero-runtime-dependency file hash checker with automatic clipboard matching
 
 <p>
   <a href="https://github.com/Ausli/file-hasher/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/release/Ausli/file-hasher.svg?variant=outline&size=sm&font=jetbrains-mono&mode=dark&labelTextColor=e4e4e7&valueColor=60a5fa" /><img src="https://shieldcn.dev/github/release/Ausli/file-hasher.svg?variant=outline&size=sm&font=jetbrains-mono&mode=light&labelTextColor=0f172a&valueColor=2563eb" alt="Release" /></picture></a>
@@ -34,9 +34,9 @@ Single-file, zero-dependency file hash checker with automatic clipboard matching
 
 <br />
 
-| Copy and verify | One read, many algorithms | Lightweight and dependency-free |
+| Copy and verify | One read, many algorithms | Lightweight, zero runtime dependencies |
 | :--- | :--- | :--- |
-| Automatically recognizes hashes in the clipboard (e.g. `sha256:`, bare hex, or `sha256sum` output) — no manual prefix fixes or eyeballing hex digits. | Reads the file once sequentially and computes multiple algorithms in parallel, supporting MD5, SHA-1, SHA-224, SHA-256, SHA-384, SHA-512, SHA-3 (224/256/384/512), and CRC32. | Built with pure Go and zero runtime dependencies. Ships with a console-free Win32 GUI on Windows and a single context-menu entry. |
+| Automatically recognizes hashes in the clipboard (e.g. `sha256:`, bare hex, or `sha256sum` output) — no manual prefix fixes or eyeballing hex digits. | Reads the file once sequentially and computes multiple algorithms in parallel, supporting MD5, SHA-1, SHA-224, SHA-256, SHA-384, SHA-512, SHA-3 (224/256/384/512), BLAKE3, and CRC32. | Built with pure Go and zero runtime dependencies. Ships with a console-free Win32 GUI on Windows and a single context-menu entry. |
 
 ## Download
 
@@ -51,7 +51,7 @@ Download the archive for your platform from [Releases](https://github.com/Ausli/
 
 ```sh
 file-hasher setup.exe                     # default MD5 / SHA256 / SHA512 + clipboard matching
-file-hasher setup.exe -a SHA3-256,SHA256  # pick algorithms (SHA1, SHA-224/384, SHA3-*, CRC32, ...)
+file-hasher setup.exe -a SHA3-256,SHA256  # pick algorithms (SHA1, SHA-224/384, SHA3-*, BLAKE3, CRC32, ...)
 file-hasher setup.exe -a SHA256 -nopause  # scripting: don't wait for a key press at the end
 ```
 
@@ -69,4 +69,4 @@ file-hasher.exe -uninstall-menu           # remove
 
 ## License
 
-MIT © richsnow, see [LICENSE](LICENSE). Third-party licenses and attribution: [APACHE-LICENSE-2.0.txt](APACHE-LICENSE-2.0.txt) and [NOTICE](NOTICE).
+MIT © richsnow, see [LICENSE](LICENSE). Third-party licenses and attribution: [NOTICE](NOTICE) and [APACHE-LICENSE-2.0.txt](APACHE-LICENSE-2.0.txt) (OpenSSL SHA-2 assembly and BLAKE3 under MIT).

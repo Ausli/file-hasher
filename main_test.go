@@ -14,6 +14,7 @@ const (
 	sha256Hello   = "A948904F2F0F479B8F8197694B30184B0D2ED1C1CD2A1EC0FB85D299A192A447"
 	sha512Hello   = "DB3974A97F2407B7CAE1AE637C0030687A11913274D578492558E39C16C017DE84EACDC8C62FE34EE4E12B4B1428817F09B6A2760C3F8A664CEAE94D2434A593"
 	sha3_256Hello = "A8009A7A528D87778C356DA3A55D964719E818666A04E4F960C9E2439E35F138"
+	blake3Hello   = "DC5A4EDB8240B018124052C330270696F96771A63B45250A5C17D3000E823355"
 )
 
 func TestNormalizeAlgorithms(t *testing.T) {
@@ -48,6 +49,13 @@ func TestNormalizeAlgorithms(t *testing.T) {
 	}
 	if strings.Join(got, ",") != "SHA3-256,SHA3-512" {
 		t.Fatalf("got %v, want [SHA3-256 SHA3-512]", got)
+	}
+	got, err = hashing.NormalizeAlgorithmList([]string{"blake3, BLAKE-3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, ",") != "BLAKE3" {
+		t.Fatalf("got %v, want [BLAKE3]", got)
 	}
 	if _, err := hashing.NormalizeAlgorithmList([]string{" , "}); err == nil {
 		t.Fatal("expected error for empty algorithm list")
@@ -98,6 +106,14 @@ func TestParseArgs(t *testing.T) {
 		t.Fatal(err)
 	}
 	if opts.file != "x.bin" || strings.Join(opts.algorithms, ",") != "SHA3-256,SHA3-512" {
+		t.Fatalf("unexpected options: %+v", opts)
+	}
+
+	opts, err = parseArgs([]string{"x.bin", "-a", "BLAKE3,SHA3-256"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.file != "x.bin" || strings.Join(opts.algorithms, ",") != "BLAKE3,SHA3-256" {
 		t.Fatalf("unexpected options: %+v", opts)
 	}
 

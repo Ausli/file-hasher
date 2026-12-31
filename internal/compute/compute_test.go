@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/Ausli/file-hasher/internal/hashing"
+	"lukechampine.com/blake3"
 )
 
 const (
@@ -36,6 +37,7 @@ const (
 	sha3_256Hello = "A8009A7A528D87778C356DA3A55D964719E818666A04E4F960C9E2439E35F138"
 	sha3_384Hello = "28FC308D4D5C1EF9E60ACEDB13C3A1FCF7266560602C639000580AE3541DEA5CE78A685DE897E96B65A0FC15515C3780"
 	sha3_512Hello = "4A936CBC1DB296BD08D1C0BBF5A66A1897F35EE6D93047E0EDFF893DFBCBA02F1E1570E85D1187EA26BEA6D54199E0656F1B7C21B9CC2102B8ED2A12769F4531"
+	blake3Hello   = "DC5A4EDB8240B018124052C330270696F96771A63B45250A5C17D3000E823355"
 	crc32Hello    = "AF083B2D"
 )
 
@@ -68,6 +70,7 @@ func TestFileKnownVectors(t *testing.T) {
 		"SHA3-256": sha3_256Hello,
 		"SHA3-384": sha3_384Hello,
 		"SHA3-512": sha3_512Hello,
+		"BLAKE3":   blake3Hello,
 		"CRC32":    crc32Hello,
 	}
 	if len(results) != len(want) {
@@ -89,7 +92,7 @@ func TestFileKnownVectors(t *testing.T) {
 	results, err = File(Options{
 		Path:       empty,
 		FileSize:   0,
-		Algorithms: []string{"MD5", "CRC32", "SHA256", "SHA512", "SHA3-256"},
+		Algorithms: []string{"MD5", "CRC32", "SHA256", "SHA512", "SHA3-256", "BLAKE3"},
 		ChunkSize:  1024,
 		NewState:   hashing.NewStdState,
 	})
@@ -102,6 +105,7 @@ func TestFileKnownVectors(t *testing.T) {
 		"SHA256":   "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
 		"SHA512":   "CF83E1357EEFB8BDF1542850D66D8007D620E4050B5715DC83F4A921D36CE9CE47D0D13C5D85F2B0FF8318D2877EEC2F63B931BD47417A81A538327AF927DA3E",
 		"SHA3-256": "A7FFC6F8BF1ED76651C14756A061D662F580FF4DE43B49FA82D80A4B80F8434A",
+		"BLAKE3":   "AF1349B9F5F9A1A6A0404DEA36DCC9499BCB25C9ADC112B7CC9A93CAE41F3262",
 	}
 	for _, r := range results {
 		if r.Err != nil || r.Hex != emptyWant[r.Name] {
@@ -142,6 +146,8 @@ func TestFileChunkBoundaries(t *testing.T) {
 	s3_256 := sha3.Sum256(data)
 	s3_384 := sha3.Sum384(data)
 	s3_512 := sha3.Sum512(data)
+	b3 := blake3.New(32, nil)
+	b3.Write(data)
 	want := map[string]string{
 		"MD5":      strings.ToUpper(hex.EncodeToString(m[:])),
 		"SHA1":     strings.ToUpper(hex.EncodeToString(s1[:])),
@@ -153,6 +159,7 @@ func TestFileChunkBoundaries(t *testing.T) {
 		"SHA3-256": strings.ToUpper(hex.EncodeToString(s3_256[:])),
 		"SHA3-384": strings.ToUpper(hex.EncodeToString(s3_384[:])),
 		"SHA3-512": strings.ToUpper(hex.EncodeToString(s3_512[:])),
+		"BLAKE3":   strings.ToUpper(hex.EncodeToString(b3.Sum(nil))),
 		"CRC32":    fmt.Sprintf("%08X", crc32.ChecksumIEEE(data)),
 	}
 	for _, r := range results {

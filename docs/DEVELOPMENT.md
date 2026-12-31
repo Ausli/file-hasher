@@ -48,11 +48,11 @@ CI 配对实测（GitHub Actions Linux runner；同机 ABCCBA 正逆序配对，
 256 MB 文件，默认三算法（MD5 + SHA256 + SHA512），i5-9300H（4 核，无 SHA-NI）端到端约 0.69–0.80 s（受 CPU 频率/温度影响较大）；纯 Go+AVX2 路径与之前的 OpenSSL / 混合引擎实测差距在 ±3% 以内。
 
 - MD5 / SHA-1 / SHA-2 的单条消息是 Merkle–Damgård 串行链，SHA-3 的海绵结构同样串行，**单个文件的同一个算法无法拆到多核**；能并行的只有不同算法，所以总耗时 ≈ 最慢那个算法（通常是无 SHA-NI 时的 SHA-256 或 SHA-512）的单核速度
-- 想再快只能换可并行的算法（如 BLAKE3，但摘要与标准 SHA-2 不兼容），或批量多文件时按文件并行
+- BLAKE3 已作为扩展算法提供（第三方纯 Go + 汇编实现，单线程流式吞吐高；摘要与标准 SHA-2 不兼容，不加入默认列表）；批量多文件时也可按文件并行
 
 ### 3. 运行时调度策略
 
-amd64 且 CPU 支持 AVX2+BMI1+BMI2（操作系统保存了 YMM 状态）时，SHA-224/256/384/512 走翻译自 OpenSSL 4.1.1 的 AVX2 汇编，比 Go 标准库快约 10–20%；若 CPU 带 SHA-NI，SHA-224/256 让位给 Go 标准库的 SHA-NI 汇编（1.5–2 GB/s）。其余情况——MD5、SHA-1、SHA-3（`crypto/sha3`）、CRC32，以及非 amd64、不支持 AVX2 的 CPU 或 `-tags purego` 构建——一律走 Go 标准库。
+amd64 且 CPU 支持 AVX2+BMI1+BMI2（操作系统保存了 YMM 状态）时，SHA-224/256/384/512 走翻译自 OpenSSL 4.1.1 的 AVX2 汇编，比 Go 标准库快约 10–20%；若 CPU 带 SHA-NI，SHA-224/256 让位给 Go 标准库的 SHA-NI 汇编（1.5–2 GB/s）。其余情况——MD5、SHA-1、SHA-3（`crypto/sha3`）、CRC32，以及非 amd64、不支持 AVX2 的 CPU 或 `-tags purego` 构建——一律走 Go 标准库；BLAKE3 固定使用第三方 `lukechampine.com/blake3`（内部按 CPU 特性选择 AVX2/AVX-512/NEON 汇编或纯 Go）。
 
 | 平台 / CPU 特性 | SHA224 / SHA256 | SHA384 / SHA512 | 说明 |
 | :--- | :--- | :--- | :--- |
@@ -61,9 +61,10 @@ amd64 且 CPU 支持 AVX2+BMI1+BMI2（操作系统保存了 YMM 状态）时，S
 | amd64 + Intel SHA-512 扩展（`vsha512rnds2/msg1/msg2`） | 有 SHA-NI 时走标准库，否则 AVX2 汇编 | 翻译版 AVX2 汇编（约 650 MB/s） | 不再使用外部 OpenSSL DLL，不再有 OpenSSL 的硬件加速路径 |
 | Apple Silicon（arm64） | Go 标准库（硬件 SHA-2 指令，可达 1.5–2 GB/s） | Go 标准库 | 非 amd64，不编译 AVX2 汇编 |
 | 所有平台（SHA-3） | Go 标准库 `crypto/sha3` | Go 标准库 `crypto/sha3` | SHA3-224/256/384/512 不参与 AVX2 调度，固定走 Go 标准库 |
+| 所有平台（BLAKE3） | `lukechampine.com/blake3` | 同一实现 | 第三方纯 Go + 汇编库，运行时按自身 CPU 检测选择路径，不参与本项目的 AVX2 SHA-2 调度 |
 | 其他平台（非 amd64、不支持 AVX2 的 amd64、`-tags purego`） | Go 标准库 | Go 标准库 | MD5 / SHA-1 / SHA-3 / CRC32 一律走 Go 标准库 |
 
-零外部 C 库 / OpenSSL DLL 依赖，Windows、Linux、macOS 行为一致。
+零外部 C 库 / OpenSSL DLL 依赖，Windows、Linux、macOS 行为一致。唯一的第三方 Go 模块是 `lukechampine.com/blake3` v1.5.3（MIT，间接依赖 `github.com/klauspost/cpuid/v2`，MIT）。
 
 ## 项目结构
 
@@ -74,7 +75,7 @@ file-hasher/
 ├── output.go                 终端输出格式化（样式走 platform.Style）
 ├── internal/
 │   ├── compute/              计算管线：单读线程 + 每算法工作线程 + 读缓冲池（命令行版与 GUI 共用）
-│   ├── hashing/              算法注册表、Go 标准库适配（含 SHA-3）、翻译版 AVX2 SHA-2 汇编、CPU 特性检测、摘要状态机
+│   ├── hashing/              算法注册表、Go 标准库适配（含 SHA-3）、BLAKE3 适配、翻译版 AVX2 SHA-2 汇编、CPU 特性检测、摘要状态机
 │   ├── clipboard/            剪贴板文本解析与比对
 │   ├── benchutil/            基准辅助（随机文件生成、页缓存驱逐；benchsha256 基准共用）
 │   └── platform/             终端/控制台、等待按键、剪贴板读取、Windows 右键菜单
@@ -92,8 +93,8 @@ compute → hashing；clipboard → hashing 只用到算法名归一化与长度
 ## 工作原理
 
 1. `compute.File` 启动一个读线程 + 每个算法一个工作线程；读线程每读满一块（默认 4 MB）就把同一份数据发给所有工作线程，再读下一块（通道容量 2，内存有界），读盘与计算重叠；读缓冲循环复用（默认 4 块，引用计数归零后还给缓冲池），并按已知的 `fileSize` 裁剪（小文件块大小不超过文件大小、块数按需减少，避免白分配/清零 16 MB）。命令行版与 GUI 共用这条管线（GUI 通过可选的 `Progress` 回调驱动进度条）
-2. 每个工作线程用各自的哈希实例（AVX2 SHA-2 或 Go 标准库，含 SHA-3）增量更新，结束后输出大写十六进制
-3. 剪贴板文本用 O(n) 手写扫描（不用正则，避免超长/病态文本下的性能塌方）识别出 `(算法, 哈希)` 候选，与计算结果按算法比对（不区分大小写）；剪贴板读取/解析与哈希计算并发，若剪贴板含未预置算法（如 `sha1:xxxx`），计算完成后在页缓存上补算缺的算法；常规摘要按 32..128 位十六进制解析（裸十六进制可识别，按长度优先映射到 SHA-2；与 SHA-2 同长度的 SHA-3 需带算法前缀），CRC32 等短摘要只接受带算法前缀且长度恰好的 8 位十六进制（裸 8 位不识别，避免误报）；一致的算法在输出时整行高亮
+2. 每个工作线程用各自的哈希实例（AVX2 SHA-2、Go 标准库 SHA-3/MD5/SHA-1/CRC32 或 BLAKE3 库）增量更新，结束后输出大写十六进制
+3. 剪贴板文本用 O(n) 手写扫描（不用正则，避免超长/病态文本下的性能塌方）识别出 `(算法, 哈希)` 候选，与计算结果按算法比对（不区分大小写）；剪贴板读取/解析与哈希计算并发，若剪贴板含未预置算法（如 `sha1:xxxx`），计算完成后在页缓存上补算缺的算法；常规摘要按 32..128 位十六进制解析（裸十六进制可识别，按长度优先映射到 SHA-2；与 SHA-2 同长度的 SHA-3/BLAKE3 需带算法前缀），CRC32 等短摘要只接受带算法前缀且长度恰好的 8 位十六进制（裸 8 位不识别，避免误报）；一致的算法在输出时整行高亮
 
 ## 环境变量
 
@@ -113,7 +114,7 @@ go test -run 'TestASM' -v ./internal/hashing
 # 竞态检测
 go test -race ./...
 
-# purego 回退路径（不编译 amd64 汇编）
+# purego 回退路径（不编译项目自身的 amd64 SHA-2 汇编；BLAKE3 第三方库仍按其自身 CPU 检测选择路径）
 go test -tags purego ./...
 ```
 
@@ -171,8 +172,8 @@ go test -tags benchsha256 -run '^$' -bench '^BenchmarkCLI$' -benchtime=10x -v .
 
 - 测试 job 通过 `if: !startsWith(github.ref, 'refs/tags/v')` 在 tag 上跳过（测试已在 `main` 上跑过），只执行发布构建
 - `build-windows` 构建 Windows 产物后，`prerelease-windows` 先发布 **pre-release**（仅含 Windows 版本），即使其余平台构建排队 / 失败也能先拿到可用版本
-- 全部 5 个平台产物构建全部通过后（测试含 race / purego / GOAMD64 / QEMU / fuzz 在推 `main` / PR 时运行），`release` 自动打包（Windows `.zip`，Linux / macOS `.tar.gz`，均附 README / README.en.md / LICENSE）、生成 `SHA256SUMS`，并用完整正式版**覆盖**之前的 pre-release
+- 全部 5 个平台产物构建全部通过后（测试含 race / purego / GOAMD64 / QEMU / fuzz 在推 `main` / PR 时运行），`release` 自动打包（Windows `.zip`，Linux / macOS `.tar.gz`，均附 README / README.en.md / LICENSE / NOTICE / APACHE-LICENSE-2.0.txt）、生成 `SHA256SUMS`，并用完整正式版**覆盖**之前的 pre-release
 
 ## 许可证与第三方代码
 
-项目采用 [MIT 许可证](../LICENSE)。两个 AVX2 SHA-2 汇编文件翻译自 OpenSSL 4.1.1（Apache-2.0），归属与上游信息见 [NOTICE](../NOTICE) 和 [APACHE-LICENSE-2.0.txt](../APACHE-LICENSE-2.0.txt)；SHA-3 直接使用 Go 标准库 `crypto/sha3`，不引入额外第三方代码；[README](../README.md#许可证) 的许可证段也有摘要。
+项目采用 [MIT 许可证](../LICENSE)。两个 AVX2 SHA-2 汇编文件翻译自 OpenSSL 4.1.1（Apache-2.0），归属与上游信息见 [NOTICE](../NOTICE) 和 [APACHE-LICENSE-2.0.txt](../APACHE-LICENSE-2.0.txt)；SHA-3 直接使用 Go 标准库 `crypto/sha3`；BLAKE3 使用 `lukechampine.com/blake3` v1.5.3（MIT，间接依赖 `github.com/klauspost/cpuid/v2`，MIT），版权与许可证全文已写入 [NOTICE](../NOTICE)；[README](../README.md#许可证) 的许可证段也有摘要。

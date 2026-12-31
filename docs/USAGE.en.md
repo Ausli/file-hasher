@@ -16,7 +16,7 @@ Back to [README](../README.en.md) · See [DEVELOPMENT.md](DEVELOPMENT.md) for im
 file-hasher <file> [options]
 ```
 
-Computes `MD5`, `SHA256` and `SHA512` by default and matches them against the clipboard; use `-a` to pick `SHA1`, `SHA224`, `SHA384`, `SHA3-224`, `SHA3-256`, `SHA3-384`, `SHA3-512`, `CRC32` (IEEE, non-cryptographic checksum) instead.
+Computes `MD5`, `SHA256` and `SHA512` by default and matches them against the clipboard; use `-a` to pick `SHA1`, `SHA224`, `SHA384`, `SHA3-224`, `SHA3-256`, `SHA3-384`, `SHA3-512`, `BLAKE3`, `CRC32` (IEEE, non-cryptographic checksum) instead.
 
 ## Terminal output example
 
@@ -71,8 +71,8 @@ file-hasher setup.exe
 # Named-argument style (PowerShell habit)
 file-hasher -FilePath "D:\downloads\setup.exe"
 
-# Multiple algorithms (including SHA-3)
-file-hasher setup.exe -a MD5,SHA1,SHA224,SHA256,SHA384,SHA512,SHA3-256,SHA3-512
+# Multiple algorithms (including SHA-3 / BLAKE3)
+file-hasher setup.exe -a MD5,SHA1,SHA224,SHA256,SHA384,SHA512,SHA3-256,SHA3-512,BLAKE3
 
 # CRC32 only (IEEE, non-cryptographic checksum)
 file-hasher firmware.bin -a CRC32
@@ -90,6 +90,7 @@ Copy the checksum text from a web page, a release page or a terminal — no need
 | Colon / equals key-value | `sha256:37b7…` · `sha256 = 37b7…` · `SHA-512：37b7…` |
 | OpenSSL / BSD style | `SHA256 (filename) = 37b7…` |
 | SHA-3 | `sha3-256:37b7…` · `SHA3-256 (filename) = 37b7…` |
+| BLAKE3 | `blake3:37b7…` · `BLAKE3 (filename) = 37b7…` |
 | CRC32 | `crc32:1a2b3c4d` |
 | `sha256sum` output line | `<hex>  filename` |
 | Bare hex | `a948904f…` |
@@ -103,10 +104,10 @@ Copy the checksum text from a web page, a release page or a terminal — no need
 <br>
 
 - **Case, whitespace, line breaks**: ignored; an algorithm prefix embedded in a sentence is recognized too (e.g. `校验值 sha256:37b7… 请核对`).
-- **Bare hex**: algorithm inferred from length (32=MD5, 40=SHA1, 56=SHA224, 64=SHA256, 96=SHA384, 128=SHA512), and it must start the line (a leading `#` is allowed). SHA3-224/256/384/512 have the same lengths as SHA-2, so bare hex still maps to SHA-2; use an algorithm prefix (e.g. `sha3-256:…`) or `-a` for SHA-3.
+- **Bare hex**: algorithm inferred from length (32=MD5, 40=SHA1, 56=SHA224, 64=SHA256, 96=SHA384, 128=SHA512), and it must start the line (a leading `#` is allowed). SHA3-224/256/384/512 and BLAKE3 have the same lengths as SHA-2, so bare hex still maps to SHA-2; use an algorithm prefix (e.g. `sha3-256:…`, `blake3:…`) or `-a` for them.
 - **CRC32**: IEEE 802.3 (the same algorithm as zlib / PKZIP; non-cryptographic). Only the prefixed, exactly 8-hex-digit form is recognized (`crc32:1a2b3c4d`, `CRC-32 = 1A2B3C4D`, `CRC32 (firmware.bin) = 1a2b3c4d`); **bare 8-digit hex is not recognized**, to avoid false positives in ordinary text.
 - **Results**: match → the row is highlighted + `✅ 与剪贴板一致`, and the summary shows `✅ SHA256 一致`; mismatch → `❌ SHA256 不一致（剪贴板: …）`.
-- **Unsupported algorithms** (e.g. `blake3:`): yellow notice, not an error.
+- **Unsupported algorithms** (e.g. `blake2b:`): yellow notice, not an error.
 
 </details>
 
@@ -145,7 +146,7 @@ The tool comes with a menu installer (writes to the current user registry `HKCU\
 :: Regular (default): menu shows "查看文件哈希（常规）" — MD5 + SHA256 + SHA512, matched against the clipboard
 file-hasher.exe -install-menu
 
-:: All: menu shows "查看文件哈希（全部）" — every supported algorithm (including SHA-3)
+:: All: menu shows "查看文件哈希（全部）" — every supported algorithm (including SHA-3 and BLAKE3)
 file-hasher.exe -install-menu all
 
 :: Remove the menu entry
@@ -191,7 +192,7 @@ On CPUs without AVX2 or in `-tags purego` builds it prints `[engine] Go 标准�
 
 ## Prebuilt releases
 
-Download the archive for your platform from [Releases](https://github.com/Ausli/file-hasher/releases/latest), unzip, and run (bundled with `README.md`, `README.en.md` and `LICENSE`):
+Download the archive for your platform from [Releases](https://github.com/Ausli/file-hasher/releases/latest), unzip, and run (bundled with `README.md`, `README.en.md`, `LICENSE`, `NOTICE` and `APACHE-LICENSE-2.0.txt`):
 
 | Platform | Arch | File |
 | :--- | :--- | :--- |
@@ -228,7 +229,7 @@ $env:CGO_ENABLED = "0"; go build -trimpath -ldflags "-s -w -H=windowsgui" -o fil
 
 Main project: [MIT](../LICENSE) (© richsnow).
 
-Third-party code: `internal/hashing/sha256_openssl_avx2_amd64.s` and `internal/hashing/sha512_openssl_avx2_amd64.s` are translated from OpenSSL 4.1.1 (Apache-2.0; upstream tag/commit, generation commands, original assembly SHA-256 and change notes are in [NOTICE](../NOTICE)); full license text in [APACHE-LICENSE-2.0.txt](../APACHE-LICENSE-2.0.txt).
+Third-party code: `internal/hashing/sha256_openssl_avx2_amd64.s` and `internal/hashing/sha512_openssl_avx2_amd64.s` are translated from OpenSSL 4.1.1 (Apache-2.0; upstream tag/commit, generation commands, original assembly SHA-256 and change notes are in [NOTICE](../NOTICE)); full license text in [APACHE-LICENSE-2.0.txt](../APACHE-LICENSE-2.0.txt). BLAKE3 uses `lukechampine.com/blake3` v1.5.3 (MIT, with indirect dependency `github.com/klauspost/cpuid/v2`, MIT); copyright and full license text are in [NOTICE](../NOTICE).
 
 ---
 

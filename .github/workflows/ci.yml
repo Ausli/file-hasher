@@ -44,9 +44,11 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          # 缓存 Go 模块缓存与构建缓存；没有 go.sum，所以用 go.mod 作为缓存键
+          # 缓存 Go 模块缓存与构建缓存；以 go.mod 与 go.sum 作为缓存键
           cache: true
-          cache-dependency-path: go.mod
+          cache-dependency-path: |
+            go.mod
+            go.sum
 
       - name: go vet
         run: go vet ./...
@@ -80,6 +82,10 @@ jobs:
           # 扩展算法 SHA3-256
           OUT4=$(./file-hasher.exe sample.txt -a SHA3-256 -nopause -noclipboard)
           echo "$OUT4" | grep -q "A8009A7A528D87778C356DA3A55D964719E818666A04E4F960C9E2439E35F138"
+
+          # 扩展算法 BLAKE3
+          OUT5=$(./file-hasher.exe sample.txt -a BLAKE3 -nopause -noclipboard)
+          echo "$OUT5" | grep -q "DC5A4EDB8240B018124052C330270696F96771A63B45250A5C17D3000E823355"
 
           # 不存在的文件：返回非 0 并提示错误
           if ./file-hasher.exe no-such-file.bin -nopause -noclipboard > err.txt 2>&1; then
@@ -118,7 +124,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-          cache-dependency-path: go.mod
+          cache-dependency-path: |
+            go.mod
+            go.sum
 
       - name: go vet
         run: go vet ./...
@@ -154,6 +162,9 @@ jobs:
           OUT4=$(./file-hasher sample.txt -a SHA3-256 -nopause -noclipboard)
           echo "$OUT4" | grep -q "A8009A7A528D87778C356DA3A55D964719E818666A04E4F960C9E2439E35F138"
 
+          OUT5=$(./file-hasher sample.txt -a BLAKE3 -nopause -noclipboard)
+          echo "$OUT5" | grep -q "DC5A4EDB8240B018124052C330270696F96771A63B45250A5C17D3000E823355"
+
           if ./file-hasher no-such-file.bin -nopause -noclipboard > err.txt 2>&1; then
             echo "expected non-zero exit for missing file"
             exit 1
@@ -173,7 +184,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-          cache-dependency-path: go.mod
+          cache-dependency-path: |
+            go.mod
+            go.sum
 
       - name: go test -race
         run: go test -race ./...
@@ -191,7 +204,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-          cache-dependency-path: go.mod
+          cache-dependency-path: |
+            go.mod
+            go.sum
 
       - name: go vet -tags purego
         run: go vet -tags purego ./...
@@ -228,7 +243,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-          cache-dependency-path: go.mod
+          cache-dependency-path: |
+            go.mod
+            go.sum
 
       - name: go vet
         run: go vet ./...
@@ -253,7 +270,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-          cache-dependency-path: go.mod
+          cache-dependency-path: |
+            go.mod
+            go.sum
 
       - name: Install qemu-user
         run: |
@@ -327,7 +346,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-          cache-dependency-path: go.mod
+          cache-dependency-path: |
+            go.mod
+            go.sum
 
       - name: go test -fuzz ${{ matrix.target }}
         run: go test -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime 25s ${{ matrix.pkg }}
@@ -345,7 +366,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-          cache-dependency-path: go.mod
+          cache-dependency-path: |
+            go.mod
+            go.sum
 
       - name: Build
         shell: bash
@@ -392,8 +415,8 @@ jobs:
             exit 0
           fi
           cd dist
-          cp ../README.md ../README.en.md ../LICENSE .
-          zip -q file-hasher-windows-amd64.zip file-hasher.exe file-hasher-gui.exe README.md README.en.md LICENSE
+          cp ../README.md ../README.en.md ../LICENSE ../NOTICE ../APACHE-LICENSE-2.0.txt .
+          zip -q file-hasher-windows-amd64.zip file-hasher.exe file-hasher-gui.exe README.md README.en.md LICENSE NOTICE APACHE-LICENSE-2.0.txt
           sha256sum file-hasher-windows-amd64.zip > SHA256SUMS
           cd ..
           # 同名 Release 已存在（例如重打标签）时先删除再重建
@@ -424,7 +447,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-          cache-dependency-path: go.mod
+          cache-dependency-path: |
+            go.mod
+            go.sum
 
       - name: Build
         env:
@@ -470,12 +495,12 @@ jobs:
           set -euo pipefail
           cd dist
           chmod +x file-hasher-linux-* file-hasher-darwin-*
-          cp ../README.md ../README.en.md ../LICENSE .
-          zip -q file-hasher-windows-amd64.zip file-hasher.exe file-hasher-gui.exe README.md README.en.md LICENSE
+          cp ../README.md ../README.en.md ../LICENSE ../NOTICE ../APACHE-LICENSE-2.0.txt .
+          zip -q file-hasher-windows-amd64.zip file-hasher.exe file-hasher-gui.exe README.md README.en.md LICENSE NOTICE APACHE-LICENSE-2.0.txt
           for f in file-hasher-linux-amd64 file-hasher-linux-arm64 file-hasher-darwin-amd64 file-hasher-darwin-arm64; do
-            tar -czf "$f.tar.gz" "$f" README.md README.en.md LICENSE
+            tar -czf "$f.tar.gz" "$f" README.md README.en.md LICENSE NOTICE APACHE-LICENSE-2.0.txt
           done
-          rm -f README.md README.en.md LICENSE file-hasher.exe file-hasher-gui.exe file-hasher-linux-amd64 file-hasher-linux-arm64 file-hasher-darwin-amd64 file-hasher-darwin-arm64
+          rm -f README.md README.en.md LICENSE NOTICE APACHE-LICENSE-2.0.txt file-hasher.exe file-hasher-gui.exe file-hasher-linux-amd64 file-hasher-linux-arm64 file-hasher-darwin-amd64 file-hasher-darwin-arm64
           sha256sum *.zip *.tar.gz > SHA256SUMS
           ls -la
 
