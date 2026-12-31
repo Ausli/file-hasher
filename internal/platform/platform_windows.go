@@ -264,6 +264,17 @@ func regDeleteSubkey(path string) error {
 	return nil
 }
 
+// findGUIExe 在 dir 下查找 GUI 版可执行文件，找不到返回空串。
+func findGUIExe(dir string) string {
+	for _, name := range []string{"file-hasher-gui.exe", "FileHasher-GUI.exe"} {
+		p := filepath.Join(dir, name)
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p
+		}
+	}
+	return ""
+}
+
 // InstallMenu 写入/覆盖当前用户的右键菜单项。菜单只有一个入口，模式二选一：
 //   - regular（默认）：常规，MD5 + SHA256 + SHA512
 //   - all：全部算法（allAlgorithms 为调用方传入的全部算法名）
@@ -289,12 +300,11 @@ func InstallMenu(mode string, allAlgorithms []string) (string, error) {
 	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = resolved
 	}
-	// 同目录有 GUI 版（FileHasher-GUI.exe）就用它：自绘窗口、可复制、不经控制台；
-	// 否则退回 console 版并用 conhost.exe 显式托管（绕过「默认终端」委托的
-	// Windows Terminal 冷启动约 1 秒）。
+	// 同目录有 GUI 版就用它：自绘窗口、可复制、不经控制台；否则退回 console 版
+	// 并用 conhost.exe 显式托管（绕过「默认终端」委托的 Windows Terminal 冷启动约 1 秒）。
+	// 首选与发布包/CI 产物一致的名字 file-hasher-gui.exe，兼容早期手动构建的 FileHasher-GUI.exe。
 	cmd := ""
-	guiExe := filepath.Join(filepath.Dir(exe), "FileHasher-GUI.exe")
-	if st, statErr := os.Stat(guiExe); statErr == nil && !st.IsDir() {
+	if guiExe := findGUIExe(filepath.Dir(exe)); guiExe != "" {
 		cmd = fmt.Sprintf(`"%s" -FilePath "%%1"%s`, guiExe, extra)
 	} else {
 		cmd = fmt.Sprintf(`conhost.exe "%s" -FilePath "%%1"%s`, exe, extra)

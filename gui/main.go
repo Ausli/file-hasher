@@ -1,13 +1,13 @@
 //go:build windows
 
-// FileHasher-GUI：file-hasher 的图形窗口版本（windowsgui 子系统），供 Windows 右键菜单使用。
+// file-hasher-gui：file-hasher 的图形窗口版本（windowsgui 子系统），供 Windows 右键菜单使用。
 //
-// 计算逻辑与命令行版（FileHasher.exe，console 子系统）共用 internal/flow（计算与剪贴板
+// 计算逻辑与命令行版（file-hasher.exe，console 子系统）共用 internal/flow（计算与剪贴板
 // 补算编排）、internal/compute（读盘与计算管线）、internal/hashing、internal/clipboard、
 // internal/cliargs、internal/format、internal/platform；窗口用 Win32 GDI 自绘（无第三方依赖），
 // 显示文件名/路径/大小/时间与各算法哈希，支持逐项复制和全部复制，并显示剪贴板比对结果。
 //
-// 构建：go build -ldflags "-s -w -H=windowsgui" -o FileHasher-GUI.exe ./gui
+// 构建：go build -ldflags "-s -w -H=windowsgui" -o file-hasher-gui.exe ./gui
 package main
 
 import (
