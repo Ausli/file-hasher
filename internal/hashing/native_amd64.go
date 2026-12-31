@@ -22,20 +22,8 @@ func detectSHA512AVX2() bool {
 	return hasAVX2BMI2
 }
 
-// NativeAvailable 报告是否有任意 SHA-2 算法可走 AVX2 汇编。
-func NativeAvailable() bool { return detectSHA256AVX2() || detectSHA512AVX2() }
-
-// NativeAlgorithms 返回当前 CPU 上可走 AVX2 汇编的算法名（保持展示顺序）。
-func NativeAlgorithms() []string {
-	var out []string
-	if detectSHA224AVX2() {
-		out = append(out, "SHA224", "SHA256")
-	}
-	if detectSHA512AVX2() {
-		out = append(out, "SHA384", "SHA512")
-	}
-	return out
-}
+// 以下构造函数登记在算法注册表的 newNative 字段上：CPU 不支持时返回 nil，
+// NewState 会回退到标准库实现。
 
 // newSHA224Native 返回翻译版 AVX2 的 SHA224 hash.Hash；CPU 不支持时返回 nil。
 func newSHA224Native() hash.Hash {
@@ -77,19 +65,4 @@ func newSHA512Native() hash.Hash {
 	d := new(sha512AVX2Digest)
 	d.Reset()
 	return d
-}
-
-// newNativeHash 返回对应算法的翻译版 AVX2 hash.Hash；不支持该算法或 CPU 不支持时返回 nil。
-func newNativeHash(name string) hash.Hash {
-	switch name {
-	case "SHA224":
-		return newSHA224Native()
-	case "SHA256":
-		return newSHA256Native()
-	case "SHA384":
-		return newSHA384Native()
-	case "SHA512":
-		return newSHA512Native()
-	}
-	return nil
 }

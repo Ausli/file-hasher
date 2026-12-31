@@ -30,21 +30,24 @@ type State interface {
 }
 
 // algSpec 是单个算法的元数据。
+// newNative 是可选的原生实现构造（如翻译版 AVX2 汇编）；返回 nil 表示当前平台/CPU
+// 不可用，NewState 会回退到 newStd。
 type algSpec struct {
-	name    string   // 规范名（大写），也是 -a 参数接受的写法
-	aliases []string // 归一化（大写、去掉 - _ . 空格）后的别名
-	hexLen  int      // 十六进制摘要长度
-	newStd  func() hash.Hash
+	name      string   // 规范名（大写），也是 -a 参数接受的写法
+	aliases   []string // 归一化（大写、去掉 - _ . 空格）后的别名
+	hexLen    int      // 十六进制摘要长度
+	newStd    func() hash.Hash
+	newNative func() hash.Hash
 }
 
 // registry 按展示顺序登记所有支持的算法。
 var registry = []algSpec{
 	{name: "MD5", aliases: []string{"MD5"}, hexLen: 32, newStd: md5.New},
 	{name: "SHA1", aliases: []string{"SHA1", "SHA"}, hexLen: 40, newStd: sha1.New},
-	{name: "SHA224", aliases: []string{"SHA224", "SHA2224"}, hexLen: 56, newStd: sha256.New224},
-	{name: "SHA256", aliases: []string{"SHA256", "SHA2256"}, hexLen: 64, newStd: sha256.New},
-	{name: "SHA384", aliases: []string{"SHA384", "SHA2384"}, hexLen: 96, newStd: sha512.New384},
-	{name: "SHA512", aliases: []string{"SHA512", "SHA2512"}, hexLen: 128, newStd: sha512.New},
+	{name: "SHA224", aliases: []string{"SHA224", "SHA2224"}, hexLen: 56, newStd: sha256.New224, newNative: newSHA224Native},
+	{name: "SHA256", aliases: []string{"SHA256", "SHA2256"}, hexLen: 64, newStd: sha256.New, newNative: newSHA256Native},
+	{name: "SHA384", aliases: []string{"SHA384", "SHA2384"}, hexLen: 96, newStd: sha512.New384, newNative: newSHA384Native},
+	{name: "SHA512", aliases: []string{"SHA512", "SHA2512"}, hexLen: 128, newStd: sha512.New, newNative: newSHA512Native},
 	// SHA-3（FIPS 202）是扩展算法，不加入默认列表；规范名保留标准写法里的连字符，
 	// 别名用 NormalizeKey 归一化后的形式（SHA3-256 / SHA3_256 / SHA-3-256 都归一化为 SHA3256）。
 	// 摘要长度与 SHA-2 对应档位相同，registry 顺序保证裸十六进制仍优先按 SHA-2 识别。
@@ -198,14 +201,36 @@ func NewStdState(name string) (State, error) {
 	return &stdState{h: spec.newStd()}, nil
 }
 
-// NewState 返回当前 CPU 上最快的算法状态：SHA224/SHA256/SHA384/SHA512 在支持 AVX2+BMI2 的
-// amd64 CPU 上走翻译版 AVX2 汇编（SHA224/SHA256 有 SHA-NI 时让位给标准库），其余走 Go 标准库。
+// NewState 返回当前 CPU 上最快的算法状态：注册了原生实现的算法（SHA224/SHA256/SHA384/SHA512
+// 在支持 AVX2+BMI2 的 amd64 CPU 上走翻译版 AVX2 汇编，SHA224/SHA256 有 SHA-NI 时让位给标准库）
+// 优先用原生实现，否则回退 Go 标准库。
 func NewState(name string) (State, error) {
-	if h := newNativeHash(name); h != nil {
-		return &stdState{h: h}, nil
+	spec := lookup(name)
+	if spec == nil {
+		return nil, fmt.Errorf("不支持的算法: %s", name)
 	}
-	return NewStdState(name)
+	if spec.newNative != nil {
+		if h := spec.newNative(); h != nil {
+			return &stdState{h: h}, nil
+		}
+	}
+	return &stdState{h: spec.newStd()}, nil
 }
+
+// NativeAlgorithms 返回当前 CPU 上可走原生实现（AVX2 汇编）的算法名（按注册顺序）。
+func NativeAlgorithms() []string {
+	var out []string
+	for i := range registry {
+		s := &registry[i]
+		if s.newNative != nil && s.newNative() != nil {
+			out = append(out, s.name)
+		}
+	}
+	return out
+}
+
+// NativeAvailable 报告是否有任意算法可走原生实现。
+func NativeAvailable() bool { return len(NativeAlgorithms()) > 0 }
 
 // stdState 把 hash.Hash 适配成 State。
 type stdState struct{ h hash.Hash }

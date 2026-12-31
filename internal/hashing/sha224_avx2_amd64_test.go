@@ -278,8 +278,8 @@ func TestDetectSHA224AVX2(t *testing.T) {
 		if h := newSHA224Native(); h == nil {
 			t.Fatal("detectSHA224AVX2 true but newSHA224Native returned nil")
 		}
-		if h := newNativeHash("SHA224"); h == nil {
-			t.Fatal("newNativeHash(SHA224) returned nil")
+		if spec := lookup("SHA224"); spec == nil || spec.newNative == nil || spec.newNative() == nil {
+			t.Fatal("registry native factory for SHA224 returned nil")
 		}
 	}
 }
