@@ -36,7 +36,7 @@ Single-file, zero-dependency file hash checker with automatic clipboard matching
 
 | Copy and verify | One read, many algorithms | Lightweight and dependency-free |
 | :--- | :--- | :--- |
-| Automatically recognizes hashes in the clipboard (e.g. `sha256:`, bare hex, or `sha256sum` output) — no manual prefix fixes or eyeballing hex digits. | Reads the file once sequentially and computes multiple algorithms in parallel, supporting MD5, SHA-1, SHA-224, SHA-256, SHA-384, SHA-512, and CRC32. | Built with pure Go and zero runtime dependencies. Ships with a console-free Win32 GUI on Windows and a single context-menu entry. |
+| Automatically recognizes hashes in the clipboard (e.g. `sha256:`, bare hex, or `sha256sum` output) — no manual prefix fixes or eyeballing hex digits. | Reads the file once sequentially and computes multiple algorithms in parallel, supporting MD5, SHA-1, SHA-224, SHA-256, SHA-384, SHA-512, SHA-3 (224/256/384/512), and CRC32. | Built with pure Go and zero runtime dependencies. Ships with a console-free Win32 GUI on Windows and a single context-menu entry. |
 
 ## Download
 
@@ -51,7 +51,7 @@ Download the archive for your platform from [Releases](https://github.com/Ausli/
 
 ```sh
 file-hasher setup.exe                     # default MD5 / SHA256 / SHA512 + clipboard matching
-file-hasher setup.exe -a SHA1,SHA256      # pick algorithms (SHA1/SHA224/SHA384/CRC32 optional)
+file-hasher setup.exe -a SHA3-256,SHA256  # pick algorithms (SHA1, SHA-224/384, SHA3-*, CRC32, ...)
 file-hasher setup.exe -a SHA256 -nopause  # scripting: don't wait for a key press at the end
 ```
 

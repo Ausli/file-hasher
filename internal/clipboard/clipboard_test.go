@@ -12,13 +12,15 @@ import (
 )
 
 const (
-	md5Hello    = "6F5902AC237024BDD0C176CB93063DC4"
-	sha1Hello   = "22596363B3DE40B06F981FB85D82312E8C0ED511"
-	sha224Hello = "95041DD60AB08C0BF5636D50BE85FE9790300F39EB84602858A9B430"
-	sha256Hello = "A948904F2F0F479B8F8197694B30184B0D2ED1C1CD2A1EC0FB85D299A192A447"
-	sha384Hello = "6B3B69FF0A404F28D75E98A066D3FC64FFFD9940870CC68BECE28545B9A75086B343D7A1366838083E4B8F3CA6FD3C80"
-	sha512Hello = "DB3974A97F2407B7CAE1AE637C0030687A11913274D578492558E39C16C017DE84EACDC8C62FE34EE4E12B4B1428817F09B6A2760C3F8A664CEAE94D2434A593"
-	crc32Hello  = "AF083B2D"
+	md5Hello      = "6F5902AC237024BDD0C176CB93063DC4"
+	sha1Hello     = "22596363B3DE40B06F981FB85D82312E8C0ED511"
+	sha224Hello   = "95041DD60AB08C0BF5636D50BE85FE9790300F39EB84602858A9B430"
+	sha256Hello   = "A948904F2F0F479B8F8197694B30184B0D2ED1C1CD2A1EC0FB85D299A192A447"
+	sha384Hello   = "6B3B69FF0A404F28D75E98A066D3FC64FFFD9940870CC68BECE28545B9A75086B343D7A1366838083E4B8F3CA6FD3C80"
+	sha512Hello   = "DB3974A97F2407B7CAE1AE637C0030687A11913274D578492558E39C16C017DE84EACDC8C62FE34EE4E12B4B1428817F09B6A2760C3F8A664CEAE94D2434A593"
+	sha3_256Hello = "A8009A7A528D87778C356DA3A55D964719E818666A04E4F960C9E2439E35F138"
+	sha3_512Hello = "4A936CBC1DB296BD08D1C0BBF5A66A1897F35EE6D93047E0EDFF893DFBCBA02F1E1570E85D1187EA26BEA6D54199E0656F1B7C21B9CC2102B8ED2A12769F4531"
+	crc32Hello    = "AF083B2D"
 )
 
 func TestParse(t *testing.T) {
@@ -48,7 +50,13 @@ func TestParse(t *testing.T) {
 		{"crc32 bare hex ignored", crc32Hello, "", "", 0},
 		{"crc32 wrong length ignored", "crc32:" + strings.Repeat("a", 9), "", "", 0},
 		{"crc32 long hex ignored", "crc32:" + strings.Repeat("a", 64), "", "", 0},
-		{"unsupported sha3", "sha3-256:" + strings.ToLower(sha256Hello), "", sha256Hello, 1},
+		{"prefix sha3-256", "sha3-256:" + strings.ToLower(sha3_256Hello), "SHA3-256", sha3_256Hello, 1},
+		{"prefix sha3 underscore equals", "SHA3_256 = " + sha3_256Hello, "SHA3-256", sha3_256Hello, 1},
+		{"prefix sha3-512", "SHA3-512: " + strings.ToLower(sha3_512Hello), "SHA3-512", sha3_512Hello, 1},
+		{"bsd style sha3-256", "SHA3-256 (setup.exe) = " + strings.ToLower(sha3_256Hello), "SHA3-256", sha3_256Hello, 1},
+		{"bare sha3-256 length maps to sha256", strings.ToLower(sha3_256Hello), "SHA256", sha3_256Hello, 1},
+		{"unsupported sha3 variant", "sha3-999:" + strings.Repeat("a", 64), "", strings.Repeat("A", 64), 1},
+		{"unsupported blake2", "blake2b:" + strings.ToLower(sha512Hello), "", sha512Hello, 1},
 		{"plain text", "hello world, no hash here", "", "", 0},
 		{"empty", "", "", "", 0},
 		{"whitespace only", "   \n\t ", "", "", 0},
@@ -89,7 +97,7 @@ func TestMatch(t *testing.T) {
 		{Algo: "MD5", Hex: md5Hello},
 		{Algo: "SHA1", Hex: sha1Hello},
 		{Algo: "CRC32", Hex: crc32Hello},
-		{Algo: "", RawAlgo: "sha3-256", Hex: sha256Hello},
+		{Algo: "", RawAlgo: "blake2b", Hex: sha256Hello},
 	}
 	computed := map[string]string{
 		"SHA256": sha256Hello,

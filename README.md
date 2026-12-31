@@ -36,7 +36,7 @@
 
 | 复制即校验 | 单次读盘多算法 | 轻量零依赖 |
 | :--- | :--- | :--- |
-| 自动识别剪贴板里的哈希值（如 `sha256:`、裸 hex 或 `sha256sum` 输出），无需手改前缀或肉眼对齐。 | 顺序读盘一次、多算法并行计算，支持 MD5、SHA-1、SHA-224、SHA-256、SHA-384、SHA-512 与 CRC32。 | 纯 Go 编译、零运行时依赖。Windows 附无黑框 Win32 GUI，右键菜单只占一个入口。 |
+| 自动识别剪贴板里的哈希值（如 `sha256:`、裸 hex 或 `sha256sum` 输出），无需手改前缀或肉眼对齐。 | 顺序读盘一次、多算法并行计算，支持 MD5、SHA-1、SHA-224、SHA-256、SHA-384、SHA-512、SHA-3（224/256/384/512）与 CRC32。 | 纯 Go 编译、零运行时依赖。Windows 附无黑框 Win32 GUI，右键菜单只占一个入口。 |
 
 ## 下载
 
@@ -51,7 +51,7 @@
 
 ```sh
 file-hasher setup.exe                     # 默认计算 MD5 / SHA256 / SHA512 并对比剪贴板
-file-hasher setup.exe -a SHA1,SHA256      # 指定算法（可选 SHA1/SHA224/SHA384/CRC32）
+file-hasher setup.exe -a SHA3-256,SHA256  # 指定算法（含 SHA1、SHA-224/384、SHA3-*、CRC32 等可选）
 file-hasher setup.exe -a SHA256 -nopause  # 脚本调用：结束不等待按键
 ```
 

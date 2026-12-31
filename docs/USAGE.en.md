@@ -16,7 +16,7 @@ Back to [README](../README.en.md) · See [DEVELOPMENT.md](DEVELOPMENT.md) for im
 file-hasher <file> [options]
 ```
 
-Computes `MD5`, `SHA256` and `SHA512` by default and matches them against the clipboard; use `-a` to pick `SHA1`, `SHA224`, `SHA384`, `CRC32` (IEEE, non-cryptographic checksum) instead.
+Computes `MD5`, `SHA256` and `SHA512` by default and matches them against the clipboard; use `-a` to pick `SHA1`, `SHA224`, `SHA384`, `SHA3-224`, `SHA3-256`, `SHA3-384`, `SHA3-512`, `CRC32` (IEEE, non-cryptographic checksum) instead.
 
 ## Terminal output example
 
@@ -71,8 +71,8 @@ file-hasher setup.exe
 # Named-argument style (PowerShell habit)
 file-hasher -FilePath "D:\downloads\setup.exe"
 
-# Multiple algorithms
-file-hasher setup.exe -a MD5,SHA1,SHA224,SHA256,SHA384,SHA512
+# Multiple algorithms (including SHA-3)
+file-hasher setup.exe -a MD5,SHA1,SHA224,SHA256,SHA384,SHA512,SHA3-256,SHA3-512
 
 # CRC32 only (IEEE, non-cryptographic checksum)
 file-hasher firmware.bin -a CRC32
@@ -89,6 +89,7 @@ Copy the checksum text from a web page, a release page or a terminal — no need
 | :--- | :--- |
 | Colon / equals key-value | `sha256:37b7…` · `sha256 = 37b7…` · `SHA-512：37b7…` |
 | OpenSSL / BSD style | `SHA256 (filename) = 37b7…` |
+| SHA-3 | `sha3-256:37b7…` · `SHA3-256 (filename) = 37b7…` |
 | CRC32 | `crc32:1a2b3c4d` |
 | `sha256sum` output line | `<hex>  filename` |
 | Bare hex | `a948904f…` |
@@ -102,10 +103,10 @@ Copy the checksum text from a web page, a release page or a terminal — no need
 <br>
 
 - **Case, whitespace, line breaks**: ignored; an algorithm prefix embedded in a sentence is recognized too (e.g. `校验值 sha256:37b7… 请核对`).
-- **Bare hex**: algorithm inferred from length (32=MD5, 40=SHA1, 56=SHA224, 64=SHA256, 96=SHA384, 128=SHA512), and it must start the line (a leading `#` is allowed).
+- **Bare hex**: algorithm inferred from length (32=MD5, 40=SHA1, 56=SHA224, 64=SHA256, 96=SHA384, 128=SHA512), and it must start the line (a leading `#` is allowed). SHA3-224/256/384/512 have the same lengths as SHA-2, so bare hex still maps to SHA-2; use an algorithm prefix (e.g. `sha3-256:…`) or `-a` for SHA-3.
 - **CRC32**: IEEE 802.3 (the same algorithm as zlib / PKZIP; non-cryptographic). Only the prefixed, exactly 8-hex-digit form is recognized (`crc32:1a2b3c4d`, `CRC-32 = 1A2B3C4D`, `CRC32 (firmware.bin) = 1a2b3c4d`); **bare 8-digit hex is not recognized**, to avoid false positives in ordinary text.
 - **Results**: match → the row is highlighted + `✅ 与剪贴板一致`, and the summary shows `✅ SHA256 一致`; mismatch → `❌ SHA256 不一致（剪贴板: …）`.
-- **Unsupported algorithms** (`sha3-256:`, `blake3:`, etc.): yellow notice, not an error.
+- **Unsupported algorithms** (e.g. `blake3:`): yellow notice, not an error.
 
 </details>
 
@@ -144,7 +145,7 @@ The tool comes with a menu installer (writes to the current user registry `HKCU\
 :: Regular (default): menu shows "查看文件哈希（常规）" — MD5 + SHA256 + SHA512, matched against the clipboard
 file-hasher.exe -install-menu
 
-:: All: menu shows "查看文件哈希（全部）" — MD5 + SHA1 + SHA224 + SHA256 + SHA384 + SHA512 + CRC32
+:: All: menu shows "查看文件哈希（全部）" — every supported algorithm (including SHA-3)
 file-hasher.exe -install-menu all
 
 :: Remove the menu entry

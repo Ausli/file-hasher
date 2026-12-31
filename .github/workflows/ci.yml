@@ -77,6 +77,10 @@ jobs:
           OUT3=$(./file-hasher.exe sample.txt -a CRC32 -nopause -noclipboard)
           echo "$OUT3" | grep -q "AF083B2D"
 
+          # 扩展算法 SHA3-256
+          OUT4=$(./file-hasher.exe sample.txt -a SHA3-256 -nopause -noclipboard)
+          echo "$OUT4" | grep -q "A8009A7A528D87778C356DA3A55D964719E818666A04E4F960C9E2439E35F138"
+
           # 不存在的文件：返回非 0 并提示错误
           if ./file-hasher.exe no-such-file.bin -nopause -noclipboard > err.txt 2>&1; then
             echo "expected non-zero exit for missing file"
@@ -146,6 +150,9 @@ jobs:
 
           OUT3=$(./file-hasher sample.txt -a CRC32 -nopause -noclipboard)
           echo "$OUT3" | grep -q "AF083B2D"
+
+          OUT4=$(./file-hasher sample.txt -a SHA3-256 -nopause -noclipboard)
+          echo "$OUT4" | grep -q "A8009A7A528D87778C356DA3A55D964719E818666A04E4F960C9E2439E35F138"
 
           if ./file-hasher no-such-file.bin -nopause -noclipboard > err.txt 2>&1; then
             echo "expected non-zero exit for missing file"

@@ -16,7 +16,7 @@
 file-hasher <文件路径> [选项]
 ```
 
-默认计算 `MD5`、`SHA256`、`SHA512` 并自动对比剪贴板；通过 `-a` 可按需指定 `SHA1`、`SHA224`、`SHA384`、`CRC32`（IEEE，非加密校验）。
+默认计算 `MD5`、`SHA256`、`SHA512` 并自动对比剪贴板；通过 `-a` 可按需指定 `SHA1`、`SHA224`、`SHA384`、`SHA3-224`、`SHA3-256`、`SHA3-384`、`SHA3-512`、`CRC32`（IEEE，非加密校验）。
 
 ## 终端输出示例
 
@@ -71,8 +71,8 @@ file-hasher setup.exe
 # 命名参数写法（兼容 PowerShell 习惯）
 file-hasher -FilePath "D:\downloads\setup.exe"
 
-# 指定多算法
-file-hasher setup.exe -a MD5,SHA1,SHA224,SHA256,SHA384,SHA512
+# 指定多算法（含 SHA-3）
+file-hasher setup.exe -a MD5,SHA1,SHA224,SHA256,SHA384,SHA512,SHA3-256,SHA3-512
 
 # 仅计算 CRC32（IEEE，非加密校验）
 file-hasher firmware.bin -a CRC32
@@ -89,6 +89,7 @@ file-hasher setup.exe -a SHA256 -nopause
 | :--- | :--- |
 | 冒号 / 等号键值 | `sha256:37b7…` · `sha256 = 37b7…` · `SHA-512：37b7…` |
 | OpenSSL / BSD 风格 | `SHA256 (filename) = 37b7…` |
+| SHA-3 | `sha3-256:37b7…` · `SHA3-256 (filename) = 37b7…` |
 | CRC32 | `crc32:1a2b3c4d` |
 | `sha256sum` 输出行 | `<hex>  filename` |
 | 裸十六进制 | `a948904f…` |
@@ -102,10 +103,10 @@ file-hasher setup.exe -a SHA256 -nopause
 <br>
 
 - **大小写、空白、换行**：不敏感；算法前缀夹在句子中间同样识别（如 `校验值 sha256:37b7… 请核对`）。
-- **裸十六进制**：按长度推断算法（32=MD5、40=SHA1、56=SHA224、64=SHA256、96=SHA384、128=SHA512），且需位于行首（允许前置 `#`）。
+- **裸十六进制**：按长度推断算法（32=MD5、40=SHA1、56=SHA224、64=SHA256、96=SHA384、128=SHA512），且需位于行首（允许前置 `#`）。SHA3-224/256/384/512 与 SHA-2 同长度，裸十六进制仍按 SHA-2 识别，需带算法前缀（如 `sha3-256:…`）或由 `-a` 指定。
 - **CRC32**：IEEE 802.3（与 zlib / PKZIP 相同，非加密校验）。只识别带算法前缀且恰好 8 位十六进制的写法（`crc32:1a2b3c4d`、`CRC-32 = 1A2B3C4D`、`CRC32 (firmware.bin) = 1a2b3c4d`）；**裸 8 位十六进制不识别**，以免在普通文本里误报。
 - **比对结果**：一致 → 整行高亮 + `✅ 与剪贴板一致`，摘要区显示 `✅ SHA256 一致`；不一致 → `❌ SHA256 不一致（剪贴板: …）`。
-- **暂不支持的算法**（`sha3-256:`、`blake3:` 等）：黄色提示，不报错。
+- **暂不支持的算法**（如 `blake3:`）：黄色提示，不报错。
 
 </details>
 
@@ -144,7 +145,7 @@ file-hasher-gui.exe setup.exe -noclipboard                      # 不读剪贴�
 :: 常规（默认）：菜单显示「查看文件哈希（常规）」，计算 MD5 + SHA256 + SHA512 并对比剪贴板
 file-hasher.exe -install-menu
 
-:: 全部：菜单显示「查看文件哈希（全部）」，计算 MD5 + SHA1 + SHA224 + SHA256 + SHA384 + SHA512 + CRC32
+:: 全部：菜单显示「查看文件哈希（全部）」，计算全部算法（含 SHA-3）
 file-hasher.exe -install-menu all
 
 :: 移除菜单项

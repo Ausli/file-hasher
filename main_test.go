@@ -9,10 +9,11 @@ import (
 
 // hello world\n 的各算法期望值（app_test 校验输出用；全部算法的期望值在 internal/compute 测试里）。
 const (
-	md5Hello    = "6F5902AC237024BDD0C176CB93063DC4"
-	sha1Hello   = "22596363B3DE40B06F981FB85D82312E8C0ED511"
-	sha256Hello = "A948904F2F0F479B8F8197694B30184B0D2ED1C1CD2A1EC0FB85D299A192A447"
-	sha512Hello = "DB3974A97F2407B7CAE1AE637C0030687A11913274D578492558E39C16C017DE84EACDC8C62FE34EE4E12B4B1428817F09B6A2760C3F8A664CEAE94D2434A593"
+	md5Hello      = "6F5902AC237024BDD0C176CB93063DC4"
+	sha1Hello     = "22596363B3DE40B06F981FB85D82312E8C0ED511"
+	sha256Hello   = "A948904F2F0F479B8F8197694B30184B0D2ED1C1CD2A1EC0FB85D299A192A447"
+	sha512Hello   = "DB3974A97F2407B7CAE1AE637C0030687A11913274D578492558E39C16C017DE84EACDC8C62FE34EE4E12B4B1428817F09B6A2760C3F8A664CEAE94D2434A593"
+	sha3_256Hello = "A8009A7A528D87778C356DA3A55D964719E818666A04E4F960C9E2439E35F138"
 )
 
 func TestNormalizeAlgorithms(t *testing.T) {
@@ -40,6 +41,13 @@ func TestNormalizeAlgorithms(t *testing.T) {
 	}
 	if strings.Join(got, ",") != "CRC32" {
 		t.Fatalf("got %v, want [CRC32]", got)
+	}
+	got, err = hashing.NormalizeAlgorithmList([]string{"sha3-256, sha3_256, SHA-3-256, sha3-512"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, ",") != "SHA3-256,SHA3-512" {
+		t.Fatalf("got %v, want [SHA3-256 SHA3-512]", got)
 	}
 	if _, err := hashing.NormalizeAlgorithmList([]string{" , "}); err == nil {
 		t.Fatal("expected error for empty algorithm list")
@@ -82,6 +90,14 @@ func TestParseArgs(t *testing.T) {
 		t.Fatal(err)
 	}
 	if opts.file != "x.bin" || strings.Join(opts.algorithms, ",") != "CRC32" {
+		t.Fatalf("unexpected options: %+v", opts)
+	}
+
+	opts, err = parseArgs([]string{"x.bin", "-a", "SHA3-256,SHA3-512"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.file != "x.bin" || strings.Join(opts.algorithms, ",") != "SHA3-256,SHA3-512" {
 		t.Fatalf("unexpected options: %+v", opts)
 	}
 

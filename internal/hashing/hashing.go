@@ -1,6 +1,6 @@
 // Package hashing 提供文件哈希工具用到的摘要算法状态机：
-//   - 算法注册表（规范名、别名、十六进制长度、Go 标准库构造）——算法元数据的唯一来源；
-//   - Go 标准库摘要的适配（NewStdState）；
+//   - 算法注册表（规范名、别名、十六进制长度、默认构造）——算法元数据的唯一来源；
+//   - Go 标准库摘要的适配（NewStdState；SHA-3 使用 Go 1.24+ 标准库 crypto/sha3）；
 //   - amd64 上的翻译版 AVX2 SHA-2 压缩函数（sha256_openssl_avx2_amd64.s /
 //     sha512_openssl_avx2_amd64.s）及 CPU 特性检测（cpu_amd64.go / native_amd64.go）。
 //
@@ -11,6 +11,7 @@ import (
 	"crypto/md5"
 	"crypto/sha1"
 	"crypto/sha256"
+	"crypto/sha3"
 	"crypto/sha512"
 	"errors"
 	"fmt"
@@ -42,6 +43,13 @@ var registry = []algSpec{
 	{name: "SHA256", aliases: []string{"SHA256", "SHA2256"}, hexLen: 64, newStd: sha256.New},
 	{name: "SHA384", aliases: []string{"SHA384", "SHA2384"}, hexLen: 96, newStd: sha512.New384},
 	{name: "SHA512", aliases: []string{"SHA512", "SHA2512"}, hexLen: 128, newStd: sha512.New},
+	// SHA-3（FIPS 202）是扩展算法，不加入默认列表；规范名保留标准写法里的连字符，
+	// 别名用 NormalizeKey 归一化后的形式（SHA3-256 / SHA3_256 / SHA-3-256 都归一化为 SHA3256）。
+	// 摘要长度与 SHA-2 对应档位相同，registry 顺序保证裸十六进制仍优先按 SHA-2 识别。
+	{name: "SHA3-224", aliases: []string{"SHA3224"}, hexLen: 56, newStd: func() hash.Hash { return sha3.New224() }},
+	{name: "SHA3-256", aliases: []string{"SHA3256"}, hexLen: 64, newStd: func() hash.Hash { return sha3.New256() }},
+	{name: "SHA3-384", aliases: []string{"SHA3384"}, hexLen: 96, newStd: func() hash.Hash { return sha3.New384() }},
+	{name: "SHA3-512", aliases: []string{"SHA3512"}, hexLen: 128, newStd: func() hash.Hash { return sha3.New512() }},
 	// CRC32 是可选的非加密校验（IEEE 802.3 / zlib / PKZIP 同一算法），不加入默认列表。
 	{name: "CRC32", aliases: []string{"CRC32", "CRC32IEEE", "CRC32ISOHDLC"}, hexLen: 8, newStd: func() hash.Hash { return crc32.NewIEEE() }},
 }
@@ -128,6 +136,8 @@ func NormalizeName(s string) (string, bool) {
 }
 
 // NameFromHexLen 按十六进制摘要长度推断算法名；无法识别时返回 ""。
+// 同一长度对应多个算法时（如 SHA256 / SHA3-256 都是 64 位），返回 registry 中最先登记的算法，
+// 因此裸十六进制保持按 SHA-2 识别；SHA-3 需带算法前缀或由 -a 指定。
 func NameFromHexLen(n int) string {
 	for _, s := range registry {
 		if s.hexLen == n {
@@ -158,7 +168,7 @@ func ShortAlgorithmKeys() []string {
 	return out
 }
 
-// NewStdState 返回走 Go 标准库的算法状态；未知算法返回错误。
+// NewStdState 返回注册表默认实现（Go 标准库摘要）的状态；未知算法返回错误。
 func NewStdState(name string) (State, error) {
 	spec := lookup(name)
 	if spec == nil {

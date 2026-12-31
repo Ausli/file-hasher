@@ -87,6 +87,33 @@ func TestDoWorkClipboardMissingAlgorithm(t *testing.T) {
 	}
 }
 
+// TestDoWorkClipboardMissingSHA3 验证剪贴板里带连字符的 SHA3-256 前缀能触发补算并正确比对。
+func TestDoWorkClipboardMissingSHA3(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hello.txt")
+	if err := os.WriteFile(path, []byte("hello world\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	withClipboardReader(t, func() (string, error) {
+		return "sha3-256:" + strings.ToLower(sha3_256Hello), nil
+	})
+	opts := &options{
+		file:       path,
+		algorithms: []string{"MD5", "SHA256", "SHA512"},
+		chunkBytes: 4 << 20,
+	}
+	var code int
+	out := captureStdout(t, func() { code = doWork(opts, time.Now()) })
+	if code != 0 {
+		t.Fatalf("doWork = %d, want 0\n%s", code, out)
+	}
+	if !strings.Contains(out, "剪贴板含未预置的算法（SHA3-256）") {
+		t.Errorf("missing supplementary computation notice:\n%s", out)
+	}
+	if !strings.Contains(out, "✅ SHA3-256 一致") {
+		t.Errorf("missing SHA3-256 clipboard match:\n%s", out)
+	}
+}
+
 // TestDoWorkComputeErrorDoesNotWaitForClipboard 验证 compute.File 提前出错时直接返回，
 // 不等待仍在阻塞中的剪贴板读取；释放后后台 goroutine 可把结果写入带缓冲通道并退出。
 func TestDoWorkComputeErrorDoesNotWaitForClipboard(t *testing.T) {
