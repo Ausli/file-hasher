@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Ausli/file-hasher/internal/format"
 	"github.com/Ausli/file-hasher/internal/platform"
 )
 
@@ -69,7 +70,7 @@ func renderProgress(label string, done, total int64) string {
 	const barWidth = 24
 	filled := int(done * barWidth / total)
 	bar := strings.Repeat("#", filled) + strings.Repeat("-", barWidth-filled)
-	return fmt.Sprintf("   %s [%s] %3d%% %s/%s", label, bar, done*100/total, formatFileSize(done), formatFileSize(total))
+	return fmt.Sprintf("   %s [%s] %3d%% %s/%s", label, bar, done*100/total, format.FileSize(done), format.FileSize(total))
 }
 
 // displayWidth 估算字符串在等宽终端里的显示列宽：ASCII 算 1 列，CJK/全角字符算 2 列。

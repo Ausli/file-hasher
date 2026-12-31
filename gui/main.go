@@ -21,6 +21,7 @@ import (
 
 	"github.com/Ausli/file-hasher/internal/clipboard"
 	"github.com/Ausli/file-hasher/internal/compute"
+	"github.com/Ausli/file-hasher/internal/format"
 	"github.com/Ausli/file-hasher/internal/hashing"
 	"github.com/Ausli/file-hasher/internal/platform"
 )
@@ -154,19 +155,6 @@ func updateProgress(v int64) {
 	}
 }
 
-func formatSize(b int64) string {
-	const unit = 1024
-	if b < unit {
-		return fmt.Sprintf("%d B", b)
-	}
-	div, exp := int64(unit), 0
-	for n := b / unit; n >= unit; n /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.2f %cB", float64(b)/float64(div), "KMGTPE"[exp])
-}
-
 func main() {
 	// 窗口消息循环必须固定在创建窗口的 OS 线程上（窗口消息队列是线程绑定的）；
 	// Go 的 main goroutine 默认不绑定线程，消息循环可能被调度到别的线程上导致窗口无响应。
@@ -210,7 +198,7 @@ func main() {
 	base := displayData{
 		fileName:  info.Name(),
 		path:      absPath,
-		sizeText:  formatSize(info.Size()),
+		sizeText:  format.FileSize(info.Size()),
 		timeText:  info.ModTime().Format("2006-01-02 15:04:05"),
 		computing: true,
 		algos:     algos,

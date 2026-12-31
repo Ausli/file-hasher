@@ -146,17 +146,3 @@ func TestParseMenuArgs(t *testing.T) {
 	}
 }
 
-func TestFormatFileSize(t *testing.T) {
-	cases := map[int64]string{
-		0:       "0 B",
-		1023:    "1023 B",
-		1024:    "1.00 KB",
-		1536:    "1.50 KB",
-		1 << 20: "1.00 MB",
-	}
-	for in, want := range cases {
-		if got := formatFileSize(in); got != want {
-			t.Errorf("formatFileSize(%d) = %q, want %q", in, got, want)
-		}
-	}
-}
