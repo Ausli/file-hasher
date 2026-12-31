@@ -49,22 +49,22 @@ func run() int {
 		}
 		return 1
 	}
-	if opts.help {
+	if opts.Help {
 		printHelp()
 		return 0
 	}
 
-	if opts.installMenu {
-		msg, err := platform.InstallMenu(opts.menuMode)
-		return finishMenu(msg, err, "安装右键菜单失败", opts.noPause)
+	if opts.InstallMenu {
+		msg, err := platform.InstallMenu(opts.MenuMode)
+		return finishMenu(msg, err, "安装右键菜单失败", opts.NoPause)
 	}
-	if opts.uninstallMenu {
+	if opts.UninstallMenu {
 		msg, err := platform.UninstallMenu()
-		return finishMenu(msg, err, "移除右键菜单失败", opts.noPause)
+		return finishMenu(msg, err, "移除右键菜单失败", opts.NoPause)
 	}
 
 	code := doWork(opts, start)
-	if !opts.noPause && platform.StdoutIsConsole() {
+	if !opts.NoPause && platform.StdoutIsConsole() {
 		pauseAtEnd()
 	}
 	return code

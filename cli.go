@@ -1,154 +1,19 @@
 package main
 
 import (
-	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 
+	"github.com/Ausli/file-hasher/internal/cliargs"
 	"github.com/Ausli/file-hasher/internal/hashing"
 )
 
-type options struct {
-	file          string
-	algorithms    []string
-	noPause       bool
-	noClipboard   bool
-	installMenu   bool
-	uninstallMenu bool
-	menuMode      string
-	chunkBytes    int
-	help          bool
-}
+// options 复用共享参数解析包的结果类型，字段定义见 internal/cliargs。
+type options = cliargs.Options
 
+// parseArgs 以命令行版的严格模式解析参数。
 func parseArgs(args []string) (*options, error) {
-	opts := &options{chunkBytes: 4 << 20}
-	var rawAlgs []string
-
-	// 兼容 PowerShell 版的命名参数（如右键注册表里的 `-FilePath "%1"`）：
-	// -FilePath / -Path / -FullName / -File 都等价于位置参数；大小写不敏感，也支持 -Name=value 写法。
-	isFileFlag := func(l string) bool {
-		switch l {
-		case "-filepath", "--filepath", "-path", "--path", "-fullname", "--fullname", "-file", "--file":
-			return true
-		}
-		return false
-	}
-	isAlgFlag := func(l string) bool {
-		switch l {
-		case "-a", "--a", "-algorithms", "--algorithms", "-algorithm", "--algorithm", "-hash", "--hash", "-hashes", "--hashes":
-			return true
-		}
-		return false
-	}
-	isBufMBFlag := func(l string) bool {
-		switch l {
-		case "-b", "--b", "-buf", "--buf", "-buffer", "--buffer":
-			return true
-		}
-		return false
-	}
-	setFile := func(v string) error {
-		if opts.file != "" {
-			return fmt.Errorf("只能指定一个文件: %s", v)
-		}
-		opts.file = v
-		return nil
-	}
-
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		lower := strings.ToLower(a)
-		switch {
-		case lower == "-nopause" || lower == "--nopause":
-			opts.noPause = true
-		case lower == "-noclipboard" || lower == "--noclipboard" || lower == "-noclip":
-			opts.noClipboard = true
-		case lower == "-install-menu" || lower == "--install-menu" || lower == "-installmenu" || lower == "-install":
-			opts.installMenu = true
-			// 可选的模式参数：regular（默认）/ all
-			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
-				i++
-				opts.menuMode = args[i]
-			}
-		case lower == "-uninstall-menu" || lower == "--uninstall-menu" || lower == "-uninstallmenu" || lower == "-uninstall":
-			opts.uninstallMenu = true
-		case isFileFlag(lower):
-			if i+1 >= len(args) {
-				return nil, fmt.Errorf("参数 %s 后面缺少文件路径", a)
-			}
-			i++
-			if err := setFile(args[i]); err != nil {
-				return nil, err
-			}
-		case isAlgFlag(lower):
-			if i+1 >= len(args) {
-				return nil, fmt.Errorf("参数 %s 后面缺少算法列表", a)
-			}
-			i++
-			rawAlgs = append(rawAlgs, args[i])
-		case isBufMBFlag(lower):
-			if i+1 >= len(args) {
-				return nil, fmt.Errorf("参数 %s 后面缺少缓冲大小（MB）", a)
-			}
-			i++
-			mb, err := strconv.Atoi(args[i])
-			if err != nil || mb < 1 || mb > 256 {
-				return nil, fmt.Errorf("缓冲大小应为 1~256 的整数（MB）: %s", args[i])
-			}
-			opts.chunkBytes = mb << 20
-		case lower == "-buffersize" || lower == "--buffersize":
-			// 与 PowerShell 版 -BufferSize 一致，单位是字节
-			if i+1 >= len(args) {
-				return nil, fmt.Errorf("参数 %s 后面缺少缓冲大小（字节）", a)
-			}
-			i++
-			n, err := strconv.Atoi(args[i])
-			if err != nil || n < 4<<10 || n > 64<<20 {
-				return nil, fmt.Errorf("缓冲大小应为 4KB~64MB 之间的字节数: %s", args[i])
-			}
-			opts.chunkBytes = n
-		case strings.HasPrefix(a, "-") && strings.Contains(a, "="):
-			name, v, _ := strings.Cut(a, "=")
-			switch {
-			case isFileFlag(strings.ToLower(name)):
-				if err := setFile(v); err != nil {
-					return nil, err
-				}
-			case isAlgFlag(strings.ToLower(name)):
-				rawAlgs = append(rawAlgs, v)
-			case strings.ToLower(name) == "-buffersize" || strings.ToLower(name) == "--buffersize":
-				n, err := strconv.Atoi(v)
-				if err != nil || n < 4<<10 || n > 64<<20 {
-					return nil, fmt.Errorf("缓冲大小应为 4KB~64MB 之间的字节数: %s", v)
-				}
-				opts.chunkBytes = n
-			default:
-				return nil, fmt.Errorf("未知参数: %s（用 -h 查看用法）", a)
-			}
-		case lower == "-h" || lower == "-help" || lower == "--help" || lower == "/?":
-			opts.help = true
-		case strings.HasPrefix(a, "-") && a != "-" && opts.file == "":
-			return nil, fmt.Errorf("未知参数: %s（用 -h 查看用法）", a)
-		default:
-			if err := setFile(a); err != nil {
-				return nil, err
-			}
-		}
-	}
-	if len(rawAlgs) > 0 {
-		algs, err := hashing.NormalizeAlgorithmList(rawAlgs)
-		if err != nil {
-			return nil, err
-		}
-		opts.algorithms = algs
-	} else {
-		opts.algorithms = hashing.DefaultAlgorithms() // 默认：MD5 + SHA256 + SHA512
-	}
-	if opts.file == "" && !opts.help && !opts.installMenu && !opts.uninstallMenu {
-		return nil, errors.New("缺少文件路径")
-	}
-	return opts, nil
+	return cliargs.Parse(args, cliargs.Strict)
 }
 
 func printHelp() {

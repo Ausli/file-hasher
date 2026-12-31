@@ -10,7 +10,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -19,84 +18,12 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/Ausli/file-hasher/internal/cliargs"
 	"github.com/Ausli/file-hasher/internal/clipboard"
 	"github.com/Ausli/file-hasher/internal/compute"
 	"github.com/Ausli/file-hasher/internal/format"
-	"github.com/Ausli/file-hasher/internal/hashing"
 	"github.com/Ausli/file-hasher/internal/platform"
 )
-
-type options struct {
-	file        string
-	algorithms  []string
-	noClipboard bool
-}
-
-// parseArgs 解析与命令行版兼容的参数（右键菜单传 -FilePath "%1"，all 模式还带 -a ...）。
-// 未知的 - 开头参数（如 -nopause、-b）忽略，避免命令行选项让 GUI 启动失败。
-func parseArgs(args []string) (*options, error) {
-	opts := &options{}
-	var rawAlgs []string
-	isFileFlag := func(l string) bool {
-		switch l {
-		case "-filepath", "--filepath", "-path", "--path", "-fullname", "--fullname", "-file", "--file":
-			return true
-		}
-		return false
-	}
-	isAlgFlag := func(l string) bool {
-		switch l {
-		case "-a", "--a", "-algorithms", "--algorithms", "-algorithm", "--algorithm", "-hash", "--hash":
-			return true
-		}
-		return false
-	}
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		lower := strings.ToLower(a)
-		switch {
-		case lower == "-noclipboard" || lower == "--noclipboard" || lower == "-noclip":
-			opts.noClipboard = true
-		case isFileFlag(lower):
-			if i+1 < len(args) {
-				i++
-				opts.file = args[i]
-			}
-		case isAlgFlag(lower):
-			if i+1 < len(args) {
-				i++
-				rawAlgs = append(rawAlgs, args[i])
-			}
-		case strings.HasPrefix(a, "-") && strings.Contains(a, "="):
-			name, v, _ := strings.Cut(a, "=")
-			switch {
-			case isFileFlag(strings.ToLower(name)):
-				opts.file = v
-			case isAlgFlag(strings.ToLower(name)):
-				rawAlgs = append(rawAlgs, v)
-			}
-		case strings.HasPrefix(a, "-"):
-			// 忽略其他命令行选项
-		default:
-			if opts.file == "" {
-				opts.file = a
-			}
-		}
-	}
-	if opts.file == "" {
-		return nil, errors.New("缺少文件路径")
-	}
-	if len(rawAlgs) > 0 {
-		algs, err := hashing.NormalizeAlgorithmList(rawAlgs)
-		if err != nil {
-			return nil, err
-		}
-		opts.algorithms = algs
-	} else {
-		opts.algorithms = hashing.DefaultAlgorithms()
-	}
-	return opts, nil
-}
 
 // ---------------------------------------------------------------- 计算
 
@@ -160,39 +87,41 @@ func main() {
 	// Go 的 main goroutine 默认不绑定线程，消息循环可能被调度到别的线程上导致窗口无响应。
 	runtime.LockOSThread()
 
-	opts, err := parseArgs(os.Args[1:])
+	// 解析与命令行版兼容的参数（右键菜单传 -FilePath "%1"，all 模式还带 -a ...）；
+	// 宽松模式忽略不认识的选项，避免命令行选项让 GUI 启动失败。
+	opts, err := cliargs.Parse(os.Args[1:], cliargs.Loose)
 	if err != nil {
 		showError("参数错误", err.Error())
 		return
 	}
-	info, err := os.Stat(opts.file)
+	info, err := os.Stat(opts.File)
 	if err != nil || info.IsDir() {
-		showError("无法读取文件", "文件路径不存在或不是文件:\n"+opts.file)
+		showError("无法读取文件", "文件路径不存在或不是文件:\n"+opts.File)
 		return
 	}
-	absPath, err := filepath.Abs(opts.file)
+	absPath, err := filepath.Abs(opts.File)
 	if err != nil {
-		absPath = opts.file
+		absPath = opts.File
 	}
 
 	// 剪贴板里的哈希：带算法前缀的直接加入本次计算；裸十六进制候选在主计算后按常见度依次匹配
 	// （命中即停，不预先全算），由后台计算里的 clipboard.Matcher 调度。
 	var cands []clipboard.Candidate
 	clipRead := false
-	if !opts.noClipboard {
+	if !opts.NoClipboard {
 		if text, cerr := platform.ReadClipboardText(); cerr == nil {
 			clipRead = true
 			cands = clipboard.Parse(text)
 			for _, c := range cands {
-				if c.Bare || c.Algo == "" || slices.Contains(opts.algorithms, c.Algo) {
+				if c.Bare || c.Algo == "" || slices.Contains(opts.Algorithms, c.Algo) {
 					continue
 				}
-				opts.algorithms = append(opts.algorithms, c.Algo)
+				opts.Algorithms = append(opts.Algorithms, c.Algo)
 			}
 		}
 	}
 
-	algos := append([]string(nil), opts.algorithms...)
+	algos := append([]string(nil), opts.Algorithms...)
 	setStage("正在计算 " + strings.Join(algos, "、"))
 
 	base := displayData{
@@ -220,7 +149,7 @@ func main() {
 				Path:       absPath,
 				FileSize:   info.Size(),
 				Algorithms: list,
-				ChunkSize:  4 << 20, // 与命令行版默认块大小一致
+				ChunkSize:  opts.ChunkBytes, // 与命令行版默认块大小一致（默认 4 MB）
 				Progress:   updateProgress,
 			})
 			for _, a := range list {

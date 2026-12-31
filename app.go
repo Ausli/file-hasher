@@ -38,20 +38,20 @@ var readClipboardText = platform.ReadClipboardText
 // doWork 是主流程：校验文件 → 启动剪贴板读取（与计算并发）→ 计算哈希 →
 // 剪贴板里带前缀的缺失算法直接补算，裸十六进制按常见度依次匹配（命中即停）→ 输出结果与对比报告。
 func doWork(opts *options, start time.Time) int {
-	info, err := os.Stat(opts.file)
+	info, err := os.Stat(opts.File)
 	if err != nil || info.IsDir() {
-		printLine(styleRed, fmt.Sprintf("\n[错误] 文件路径不存在或不是文件: %s", opts.file))
+		printLine(styleRed, fmt.Sprintf("\n[错误] 文件路径不存在或不是文件: %s", opts.File))
 		return 1
 	}
-	absPath, err := filepath.Abs(opts.file)
+	absPath, err := filepath.Abs(opts.File)
 	if err != nil {
-		absPath = opts.file
+		absPath = opts.File
 	}
 
 	// 剪贴板读取/解析与哈希计算并发：Windows 上可能有打开剪贴板重试，Unix 上可能要 fork
 	// pbpaste / wl-paste / xclip，这些延迟通常可以完全被计算时间遮住。
 	var clipCh chan clipboardResult
-	if !opts.noClipboard {
+	if !opts.NoClipboard {
 		clipCh = make(chan clipboardResult, 1)
 		go func() {
 			text, cerr := readClipboardText()
@@ -66,14 +66,14 @@ func doWork(opts *options, start time.Time) int {
 	printFileInfo(info.Name(), absPath, info.Size(), info.ModTime())
 
 	// 执行哈希计算（先用请求/默认的算法列表，不等剪贴板）
-	printLine(styleCyan, fmt.Sprintf("🔍 开始计算哈希值（%s）...\n", strings.Join(opts.algorithms, "、")))
+	printLine(styleCyan, fmt.Sprintf("🔍 开始计算哈希值（%s）...\n", strings.Join(opts.Algorithms, "、")))
 	factory := newStateFactory()
 	bar := newProgressBar("计算哈希", info.Size())
 	results, readErr := compute.File(compute.Options{
 		Path:       absPath,
 		FileSize:   info.Size(),
-		Algorithms: opts.algorithms,
-		ChunkSize:  opts.chunkBytes,
+		Algorithms: opts.Algorithms,
+		ChunkSize:  opts.ChunkBytes,
 		NewState:   factory,
 		Progress:   bar.Update,
 	})
@@ -86,7 +86,7 @@ func doWork(opts *options, start time.Time) int {
 	// 获取剪贴板结果
 	var clipCands []clipboard.Candidate
 	clipStatus := ""
-	if !opts.noClipboard {
+	if !opts.NoClipboard {
 		cr := <-clipCh
 		if cr.err != nil {
 			clipStatus = fmt.Sprintf("剪贴板: %s，未做对比", cr.err.Error())
@@ -105,8 +105,8 @@ func doWork(opts *options, start time.Time) int {
 			computed[r.Name] = strings.ToUpper(r.Hex)
 		}
 	}
-	attempted := make(map[string]bool, len(opts.algorithms))
-	for _, a := range opts.algorithms {
+	attempted := make(map[string]bool, len(opts.Algorithms))
+	for _, a := range opts.Algorithms {
 		attempted[a] = true
 	}
 
@@ -133,7 +133,7 @@ func doWork(opts *options, start time.Time) int {
 			Path:       absPath,
 			FileSize:   info.Size(),
 			Algorithms: step.Algorithms,
-			ChunkSize:  opts.chunkBytes,
+			ChunkSize:  opts.ChunkBytes,
 			NewState:   factory,
 			Progress:   bar.Update,
 		})
@@ -158,7 +158,7 @@ func doWork(opts *options, start time.Time) int {
 	printResults(results, matched)
 
 	// 剪贴板对比小结
-	if !opts.noClipboard {
+	if !opts.NoClipboard {
 		printClipboardReport(clipStatus, clipCands, computed)
 	}
 

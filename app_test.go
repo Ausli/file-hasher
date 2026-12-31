@@ -60,9 +60,9 @@ func TestDoWorkClipboardMissingAlgorithm(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			withClipboardReader(t, func() (string, error) { return tc.clipboard, nil })
 			opts := &options{
-				file:       path,
-				algorithms: []string{"MD5", "SHA256", "SHA512"},
-				chunkBytes: 4 << 20,
+				File:       path,
+				Algorithms: []string{"MD5", "SHA256", "SHA512"},
+				ChunkBytes: 4 << 20,
 			}
 			var code int
 			out := captureStdout(t, func() { code = doWork(opts, time.Now()) })
@@ -97,9 +97,9 @@ func TestDoWorkClipboardMissingSHA3(t *testing.T) {
 		return "sha3-256:" + strings.ToLower(sha3_256Hello), nil
 	})
 	opts := &options{
-		file:       path,
-		algorithms: []string{"MD5", "SHA256", "SHA512"},
-		chunkBytes: 4 << 20,
+		File:       path,
+		Algorithms: []string{"MD5", "SHA256", "SHA512"},
+		ChunkBytes: 4 << 20,
 	}
 	var code int
 	out := captureStdout(t, func() { code = doWork(opts, time.Now()) })
@@ -124,9 +124,9 @@ func TestDoWorkClipboardMissingBLAKE3(t *testing.T) {
 		return "blake3:" + strings.ToLower(blake3Hello), nil
 	})
 	opts := &options{
-		file:       path,
-		algorithms: []string{"MD5", "SHA256", "SHA512"},
-		chunkBytes: 4 << 20,
+		File:       path,
+		Algorithms: []string{"MD5", "SHA256", "SHA512"},
+		ChunkBytes: 4 << 20,
 	}
 	var code int
 	out := captureStdout(t, func() { code = doWork(opts, time.Now()) })
@@ -150,9 +150,9 @@ func TestDoWorkClipboardBareSHA3StopsOnMatch(t *testing.T) {
 	}
 	withClipboardReader(t, func() (string, error) { return strings.ToLower(sha3_256Hello), nil })
 	opts := &options{
-		file:       path,
-		algorithms: []string{"MD5", "SHA256", "SHA512"},
-		chunkBytes: 4 << 20,
+		File:       path,
+		Algorithms: []string{"MD5", "SHA256", "SHA512"},
+		ChunkBytes: 4 << 20,
 	}
 	var code int
 	out := captureStdout(t, func() { code = doWork(opts, time.Now()) })
@@ -183,9 +183,9 @@ func TestDoWorkClipboardBareBLAKE3SecondRound(t *testing.T) {
 	}
 	withClipboardReader(t, func() (string, error) { return strings.ToLower(blake3Hello), nil })
 	opts := &options{
-		file:       path,
-		algorithms: []string{"MD5", "SHA256", "SHA512"},
-		chunkBytes: 4 << 20,
+		File:       path,
+		Algorithms: []string{"MD5", "SHA256", "SHA512"},
+		ChunkBytes: 4 << 20,
 	}
 	var code int
 	out := captureStdout(t, func() { code = doWork(opts, time.Now()) })
@@ -212,9 +212,9 @@ func TestDoWorkClipboardBareSHA256NoExtraCompute(t *testing.T) {
 	}
 	withClipboardReader(t, func() (string, error) { return strings.ToLower(sha256Hello), nil })
 	opts := &options{
-		file:       path,
-		algorithms: []string{"MD5", "SHA256", "SHA512"},
-		chunkBytes: 4 << 20,
+		File:       path,
+		Algorithms: []string{"MD5", "SHA256", "SHA512"},
+		ChunkBytes: 4 << 20,
 	}
 	var code int
 	out := captureStdout(t, func() { code = doWork(opts, time.Now()) })
@@ -239,9 +239,9 @@ func TestDoWorkClipboardBareMismatch(t *testing.T) {
 	}
 	withClipboardReader(t, func() (string, error) { return strings.Repeat("0", 64), nil })
 	opts := &options{
-		file:       path,
-		algorithms: []string{"MD5", "SHA256", "SHA512"},
-		chunkBytes: 4 << 20,
+		File:       path,
+		Algorithms: []string{"MD5", "SHA256", "SHA512"},
+		ChunkBytes: 4 << 20,
 	}
 	var code int
 	out := captureStdout(t, func() { code = doWork(opts, time.Now()) })
@@ -268,9 +268,9 @@ func TestDoWorkClipboardBareMainMissingCommonFirst(t *testing.T) {
 	}
 	withClipboardReader(t, func() (string, error) { return strings.ToLower(sha256Hello), nil })
 	opts := &options{
-		file:       path,
-		algorithms: []string{"MD5"},
-		chunkBytes: 4 << 20,
+		File:       path,
+		Algorithms: []string{"MD5"},
+		ChunkBytes: 4 << 20,
 	}
 	var code int
 	out := captureStdout(t, func() { code = doWork(opts, time.Now()) })
@@ -315,7 +315,7 @@ func TestDoWorkComputeErrorDoesNotWaitForClipboard(t *testing.T) {
 		return "sha1:" + sha1Hello, nil
 	})
 
-	opts := &options{file: path, algorithms: []string{"BOGUS"}, chunkBytes: 4 << 20}
+	opts := &options{File: path, Algorithms: []string{"BOGUS"}, ChunkBytes: 4 << 20}
 	codeCh := make(chan int, 1)
 	out := captureStdout(t, func() {
 		go func() { codeCh <- doWork(opts, time.Now()) }()

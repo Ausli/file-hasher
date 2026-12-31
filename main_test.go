@@ -67,13 +67,13 @@ func TestParseArgs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opts.file != `C:\tmp\a b.bin` {
-		t.Fatalf("file = %q", opts.file)
+	if opts.File != `C:\tmp\a b.bin` {
+		t.Fatalf("file = %q", opts.File)
 	}
-	if strings.Join(opts.algorithms, ",") != "MD5,SHA256,SHA512" {
-		t.Fatalf("default algorithms = %v", opts.algorithms)
+	if strings.Join(opts.Algorithms, ",") != "MD5,SHA256,SHA512" {
+		t.Fatalf("default algorithms = %v", opts.Algorithms)
 	}
-	if opts.chunkBytes != 4<<20 || opts.noPause || opts.noClipboard {
+	if opts.ChunkBytes != 4<<20 || opts.NoPause || opts.NoClipboard {
 		t.Fatalf("unexpected defaults: %+v", opts)
 	}
 
@@ -81,7 +81,7 @@ func TestParseArgs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opts.file != "a.bin" || strings.Join(opts.algorithms, ",") != "SHA1,SHA256" || !opts.noPause || !opts.noClipboard || opts.chunkBytes != 8<<20 {
+	if opts.File != "a.bin" || strings.Join(opts.Algorithms, ",") != "SHA1,SHA256" || !opts.NoPause || !opts.NoClipboard || opts.ChunkBytes != 8<<20 {
 		t.Fatalf("unexpected options: %+v", opts)
 	}
 
@@ -89,7 +89,7 @@ func TestParseArgs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opts.file != "x.bin" || opts.chunkBytes != 1<<20 || strings.Join(opts.algorithms, ",") != "MD5" {
+	if opts.File != "x.bin" || opts.ChunkBytes != 1<<20 || strings.Join(opts.Algorithms, ",") != "MD5" {
 		t.Fatalf("unexpected options: %+v", opts)
 	}
 
@@ -97,7 +97,7 @@ func TestParseArgs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opts.file != "x.bin" || strings.Join(opts.algorithms, ",") != "CRC32" {
+	if opts.File != "x.bin" || strings.Join(opts.Algorithms, ",") != "CRC32" {
 		t.Fatalf("unexpected options: %+v", opts)
 	}
 
@@ -105,7 +105,7 @@ func TestParseArgs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opts.file != "x.bin" || strings.Join(opts.algorithms, ",") != "SHA3-256,SHA3-512" {
+	if opts.File != "x.bin" || strings.Join(opts.Algorithms, ",") != "SHA3-256,SHA3-512" {
 		t.Fatalf("unexpected options: %+v", opts)
 	}
 
@@ -113,11 +113,11 @@ func TestParseArgs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opts.file != "x.bin" || strings.Join(opts.algorithms, ",") != "BLAKE3,SHA3-256" {
+	if opts.File != "x.bin" || strings.Join(opts.Algorithms, ",") != "BLAKE3,SHA3-256" {
 		t.Fatalf("unexpected options: %+v", opts)
 	}
 
-	if opts, err := parseArgs([]string{"-h"}); err != nil || !opts.help {
+	if opts, err := parseArgs([]string{"-h"}); err != nil || !opts.Help {
 		t.Fatalf("-h should set help, got %+v, %v", opts, err)
 	}
 	if _, err := parseArgs([]string{"-Bogus", "x.bin"}); err == nil {
@@ -133,15 +133,15 @@ func TestParseArgs(t *testing.T) {
 
 func TestParseMenuArgs(t *testing.T) {
 	opts, err := parseArgs([]string{"-install-menu"})
-	if err != nil || !opts.installMenu || opts.menuMode != "" || opts.uninstallMenu {
+	if err != nil || !opts.InstallMenu || opts.MenuMode != "" || opts.UninstallMenu {
 		t.Fatalf("-install-menu: %+v, %v", opts, err)
 	}
 	opts, err = parseArgs([]string{"-install-menu", "all"})
-	if err != nil || !opts.installMenu || opts.menuMode != "all" {
+	if err != nil || !opts.InstallMenu || opts.MenuMode != "all" {
 		t.Fatalf("-install-menu all: %+v, %v", opts, err)
 	}
 	opts, err = parseArgs([]string{"-uninstall-menu"})
-	if err != nil || !opts.uninstallMenu || opts.installMenu {
+	if err != nil || !opts.UninstallMenu || opts.InstallMenu {
 		t.Fatalf("-uninstall-menu: %+v, %v", opts, err)
 	}
 }
