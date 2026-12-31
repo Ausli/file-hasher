@@ -287,12 +287,18 @@ func TestPathological(t *testing.T) {
 		strings.Repeat("f", 1<<20) + " " + strings.Repeat("a", 1<<20),
 		"crc32:" + strings.Repeat("a", 1<<20),
 	}
+	// 阈值随环境调整：CI 的 QEMU 用户态模拟（带 -test.short）下 1 MiB 病态输入约需 300ms，
+	// 放宽到 2s 避免 TCG 抖动误报；原生环境保持 300ms，用于守住线性复杂度。
+	limit := 300 * time.Millisecond
+	if testing.Short() {
+		limit = 2 * time.Second
+	}
 	for i, in := range inputs {
 		start := time.Now()
 		got := Parse(in)
 		elapsed := time.Since(start)
-		if elapsed > 300*time.Millisecond {
-			t.Errorf("input %d (len=%d) too slow: %v", i, len(in), elapsed)
+		if elapsed > limit {
+			t.Errorf("input %d (len=%d) too slow: %v (limit %v)", i, len(in), elapsed, limit)
 		}
 		_ = got
 	}
