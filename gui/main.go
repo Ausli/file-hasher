@@ -211,7 +211,7 @@ func main() {
 			d.clipNote = strings.Join(matchedNames, "、") + " 与剪贴板一致"
 			d.clipOK = true
 		case clipRead && len(cands) > 0:
-			if bare := bareCandidateAlgos(cands); len(bare) > 0 {
+			if bare := clipboard.BareCandidateAlgos(cands); len(bare) > 0 {
 				d.clipNote = "剪贴板裸哈希与同长度候选（" + strings.Join(bare, "、") + "）均不一致"
 			} else {
 				d.clipNote = "剪贴板里有哈希，但与计算结果不一致"
@@ -221,22 +221,4 @@ func main() {
 		}
 		return d
 	})
-}
-
-// bareCandidateAlgos 收集裸十六进制候选（同长度有多个算法）的全部候选算法（去重、保持顺序）。
-func bareCandidateAlgos(cands []clipboard.Candidate) []string {
-	var out []string
-	seen := make(map[string]bool)
-	for _, c := range cands {
-		if !c.Bare || len(c.Algos) <= 1 {
-			continue
-		}
-		for _, a := range c.Algos {
-			if !seen[a] {
-				seen[a] = true
-				out = append(out, a)
-			}
-		}
-	}
-	return out
 }

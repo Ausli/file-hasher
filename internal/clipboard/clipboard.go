@@ -42,18 +42,42 @@ func (c Candidate) Algorithms() []string {
 	return nil
 }
 
+// matchValue 报告 computed 里某个算法的值是否与剪贴板哈希一致（不区分大小写；空值不算）。
+func matchValue(actual, want string) bool {
+	return actual != "" && strings.EqualFold(actual, want)
+}
+
 // Match 返回与剪贴板候选一致的算法集合（算法名 → true）。
 // 裸十六进制候选会检查同长度全部候选算法，任一算法与剪贴板值一致即标为匹配。
 func Match(cands []Candidate, computed map[string]string) map[string]bool {
 	matched := make(map[string]bool)
 	for _, c := range cands {
 		for _, algo := range c.Algorithms() {
-			if computed[algo] != "" && strings.EqualFold(computed[algo], c.Hex) {
+			if matchValue(computed[algo], c.Hex) {
 				matched[algo] = true
 			}
 		}
 	}
 	return matched
+}
+
+// BareCandidateAlgos 收集裸十六进制候选（同长度有多个算法）的全部候选算法
+// （去重、保持出现顺序），供展示层说明“已依次尝试哪些算法”。
+func BareCandidateAlgos(cands []Candidate) []string {
+	var out []string
+	seen := make(map[string]bool)
+	for _, c := range cands {
+		if !c.Bare || len(c.Algos) <= 1 {
+			continue
+		}
+		for _, a := range c.Algos {
+			if !seen[a] {
+				seen[a] = true
+				out = append(out, a)
+			}
+		}
+	}
+	return out
 }
 
 func isAlgoTokenChar(b byte) bool {

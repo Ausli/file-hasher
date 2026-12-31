@@ -1,7 +1,5 @@
 package clipboard
 
-import "strings"
-
 // Step 是剪贴板依次匹配的一轮补算。
 type Step struct {
 	Algorithms []string // 本轮要补算的算法（去重，保持候选出现顺序）
@@ -97,7 +95,7 @@ func (m *Matcher) Next() Step {
 // matches 报告候选的任一候选算法是否已算出与剪贴板一致的值。
 func (c Candidate) matches(computed map[string]string) bool {
 	for _, a := range c.Algorithms() {
-		if v := computed[a]; v != "" && strings.EqualFold(v, c.Hex) {
+		if matchValue(computed[a], c.Hex) {
 			return true
 		}
 	}

@@ -477,6 +477,24 @@ func TestParseMatchesReference(t *testing.T) {
 	}
 }
 
+// TestBareCandidateAlgos 验证裸十六进制候选算法收集（只收多候选裸哈希、去重、保持顺序）。
+func TestBareCandidateAlgos(t *testing.T) {
+	cands := []Candidate{
+		{Algo: "MD5", Hex: strings.Repeat("a", 32), Bare: true, Algos: []string{"MD5"}},
+		{Algo: "SHA256", Hex: strings.Repeat("b", 64), Bare: true, Algos: []string{"SHA256", "SHA3-256", "BLAKE3"}},
+		{Algo: "SHA256", RawAlgo: "SHA256", Hex: strings.Repeat("c", 64), Algos: []string{"SHA256"}},
+		{Algo: "SHA3-256", Hex: strings.Repeat("d", 64), Bare: true, Algos: []string{"SHA256", "SHA3-256", "BLAKE3"}},
+	}
+	got := BareCandidateAlgos(cands)
+	want := "SHA256,SHA3-256,BLAKE3"
+	if strings.Join(got, ",") != want {
+		t.Fatalf("BareCandidateAlgos = %v, want %s", got, want)
+	}
+	if got := BareCandidateAlgos(nil); len(got) != 0 {
+		t.Fatalf("BareCandidateAlgos(nil) = %v", got)
+	}
+}
+
 func FuzzParseClipboard(f *testing.F) {
 	f.Add("sha256:" + strings.Repeat("ab", 32))
 	f.Add("SHA256 (file.bin) = " + strings.Repeat("cd", 32))
