@@ -32,6 +32,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/Ausli/file-hasher/internal/hashing"
 	"github.com/Ausli/file-hasher/internal/platform"
 )
 
@@ -59,7 +60,7 @@ func run() int {
 	}
 
 	if opts.InstallMenu {
-		msg, err := platform.InstallMenu(opts.MenuMode)
+		msg, err := platform.InstallMenu(opts.MenuMode, hashing.Algorithms())
 		return finishMenu(msg, err, "安装右键菜单失败", opts.NoPause)
 	}
 	if opts.UninstallMenu {

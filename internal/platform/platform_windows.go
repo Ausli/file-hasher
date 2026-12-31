@@ -13,8 +13,6 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
-
-	"github.com/Ausli/file-hasher/internal/hashing"
 )
 
 // ---------------------------------------------------------------- Win32 控制台
@@ -264,10 +262,10 @@ func regDeleteSubkey(path string) error {
 
 // InstallMenu 写入/覆盖当前用户的右键菜单项。菜单只有一个入口，模式二选一：
 //   - regular（默认）：常规，MD5 + SHA256 + SHA512
-//   - all：全部算法（hashing.Algorithms() 的全部算法）
+//   - all：全部算法（allAlgorithms 为调用方传入的全部算法名）
 //
-// 重复执行会用新配置覆盖旧配置。
-func InstallMenu(mode string) (string, error) {
+// 重复执行会用新配置覆盖旧配置。platform 不感知算法注册表，算法列表由调用方传入。
+func InstallMenu(mode string, allAlgorithms []string) (string, error) {
 	var label, extra string
 	switch strings.ToLower(strings.TrimSpace(mode)) {
 	case "", "regular", "default", "normal", "常规":
@@ -275,7 +273,7 @@ func InstallMenu(mode string) (string, error) {
 		extra = ""
 	case "all", "full", "全部":
 		label = "查看文件哈希（全部）"
-		extra = " -a " + strings.Join(hashing.Algorithms(), ",")
+		extra = " -a " + strings.Join(allAlgorithms, ",")
 	default:
 		return "", fmt.Errorf("未知模式: %s（可选: regular / all）", mode)
 	}

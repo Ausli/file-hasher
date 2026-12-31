@@ -116,7 +116,7 @@ func WriteClipboardText(text string) error {
 // ---------------------------------------------------------------- 右键菜单（仅 Windows）
 
 // InstallMenu 在非 Windows 平台返回错误。
-func InstallMenu(mode string) (string, error) {
+func InstallMenu(mode string, allAlgorithms []string) (string, error) {
 	return "", errors.New("右键菜单仅支持 Windows")
 }
 
