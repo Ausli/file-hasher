@@ -87,7 +87,7 @@ func TestDoWorkClipboardMissingAlgorithm(t *testing.T) {
 	}
 }
 
-// TestDoWorkComputeErrorDoesNotWaitForClipboard 验证 computeHashes 提前出错时直接返回，
+// TestDoWorkComputeErrorDoesNotWaitForClipboard 验证 compute.File 提前出错时直接返回，
 // 不等待仍在阻塞中的剪贴板读取；释放后后台 goroutine 可把结果写入带缓冲通道并退出。
 func TestDoWorkComputeErrorDoesNotWaitForClipboard(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "hello.txt")

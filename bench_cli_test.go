@@ -20,6 +20,8 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"github.com/Ausli/file-hasher/internal/benchutil"
 )
 
 func cliBenchBinary(b *testing.B) string {
@@ -61,7 +63,7 @@ func BenchmarkCLI(b *testing.B) {
 		s := s
 		b.Run(s.name, func(b *testing.B) {
 			path := filepath.Join(b.TempDir(), fmt.Sprintf("cli-%s.bin", s.name))
-			writeBenchComputeFile(b, path, s.size)
+			benchutil.WriteFile(b, path, s.size)
 			b.Run("hot", func(b *testing.B) {
 				if _, err := runCLIOnce(bin, path); err != nil { // 预热页缓存与进程启动
 					b.Fatal(err)
@@ -74,7 +76,7 @@ func BenchmarkCLI(b *testing.B) {
 				}
 			})
 			b.Run("cold", func(b *testing.B) {
-				ok, err := dropFileCache(path)
+				ok, err := benchutil.DropFileCache(path)
 				if err != nil {
 					b.Skipf("page-cache eviction failed on this platform: %v", err)
 				}
@@ -84,7 +86,7 @@ func BenchmarkCLI(b *testing.B) {
 				b.ResetTimer()
 				for i := 0; i < b.N; i++ {
 					b.StopTimer()
-					if ok, err := dropFileCache(path); err != nil || !ok {
+					if ok, err := benchutil.DropFileCache(path); err != nil || !ok {
 						b.Fatalf("drop page cache before iter %d: ok=%v err=%v", i, ok, err)
 					}
 					b.StartTimer()

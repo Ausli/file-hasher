@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Ausli/file-hasher/internal/clipboard"
+	"github.com/Ausli/file-hasher/internal/compute"
 	"github.com/Ausli/file-hasher/internal/hashing"
 	"github.com/Ausli/file-hasher/internal/platform"
 )
@@ -58,24 +59,24 @@ func printFileInfo(name, path string, size int64, modTime time.Time) {
 }
 
 // printResults 打印各算法结果（与剪贴板一致的算法整行高亮）。
-func printResults(results []algResult, matched map[string]bool) {
+func printResults(results []compute.Result, matched map[string]bool) {
 	platform.SetColor(styleGreen)
 	fmt.Println("🔒 哈希值结果")
 	platform.SetColor(styleDefault)
 	maxWidth := 0
 	for _, r := range results {
-		if len(r.name) > maxWidth {
-			maxWidth = len(r.name)
+		if len(r.Name) > maxWidth {
+			maxWidth = len(r.Name)
 		}
 	}
 	maxWidth += 2
 	for _, r := range results {
-		value := r.hex
-		if r.err != nil {
-			value = "错误: " + r.err.Error()
+		value := r.Hex
+		if r.Err != nil {
+			value = "错误: " + r.Err.Error()
 		}
-		line := fmt.Sprintf("%-*s: %s", maxWidth, r.name, value)
-		if matched[r.name] {
+		line := fmt.Sprintf("%-*s: %s", maxWidth, r.Name, value)
+		if matched[r.Name] {
 			platform.SetColor(styleMatch)
 			fmt.Println(line + "  ✅ 与剪贴板一致")
 			platform.SetColor(styleDefault)

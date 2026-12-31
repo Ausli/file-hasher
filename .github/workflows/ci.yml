@@ -260,6 +260,7 @@ jobs:
           set -euo pipefail
           go test -c -o root.test .
           go test -c -o hashing.test ./internal/hashing
+          go test -c -o compute.test ./internal/compute
           go test -c -o clipboard.test ./internal/clipboard
           go build -trimpath -ldflags "-s -w" -o file-hasher .
 
@@ -270,9 +271,12 @@ jobs:
           # 哈希引擎（AVX2 汇编 / CPU 检测 / 静态审计 / 保护页）；-test.short 跳过 512 MiB 长度边界测试
           qemu-x86_64 -cpu "${{ matrix.cpu }}" ./hashing.test -test.short -test.v \
             -test.run '^(TestSHA|TestDetect|TestASM)' 2>&1 | tee qemu-hashing.log
-          # 根包（计算管线 / CLI）与剪贴板解析
+          # 根包（CLI）与剪贴板解析
           qemu-x86_64 -cpu "${{ matrix.cpu }}" ./root.test -test.short -test.v \
-            -test.run '^(TestCompute|TestParse|TestNormalize|TestFormat)' 2>&1 | tee qemu-root.log
+            -test.run '^(TestParse|TestNormalize|TestFormat)' 2>&1 | tee qemu-root.log
+          # 计算管线（一次读盘、多算法并行）
+          qemu-x86_64 -cpu "${{ matrix.cpu }}" ./compute.test -test.short -test.v \
+            -test.run '^(TestFile|TestReadBufferPlan)' 2>&1 | tee qemu-compute.log
           qemu-x86_64 -cpu "${{ matrix.cpu }}" ./clipboard.test -test.short -test.v 2>&1 | tee qemu-clipboard.log
 
       - name: Smoke test binary under QEMU (${{ matrix.cpu }})

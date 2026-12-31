@@ -70,11 +70,12 @@ amd64 且 CPU 支持 AVX2+BMI1+BMI2（操作系统保存了 YMM 状态）时，S
 file-hasher/
 ├── main.go / app.go          入口与流程编排（参数 → 菜单/帮助/计算 → 输出）
 ├── cli.go                    参数解析、算法列表归一化、帮助文本
-├── compute.go                单读线程 + 每算法工作线程 + 读缓冲池
 ├── output.go                 终端输出格式化（样式走 platform.Style）
 ├── internal/
+│   ├── compute/              计算管线：单读线程 + 每算法工作线程 + 读缓冲池（命令行版与 GUI 共用）
 │   ├── hashing/              算法注册表、Go 标准库适配、翻译版 AVX2 SHA-2 汇编、CPU 特性检测、摘要状态机
 │   ├── clipboard/            剪贴板文本解析与比对
+│   ├── benchutil/            基准辅助（随机文件生成、页缓存驱逐；benchsha256 基准共用）
 │   └── platform/             终端/控制台、等待按键、剪贴板读取、Windows 右键菜单
 ├── gui/                      Windows 图形界面版（Win32 GDI 自绘，windowsgui 子系统；非 Windows 为空 main）
 ├── docs/                     文档与 README 界面截图（USAGE.md、USAGE.en.md、DEVELOPMENT.md、gui.png、gui-dark.png）
@@ -83,13 +84,13 @@ file-hasher/
 └── bench/openssl_bench.c     配对基准用的 OpenSSL 参考实现（仅 CI 基准工作流编译）
 ```
 
-依赖方向：main → internal/hashing / internal/clipboard / internal/platform；
-gui（仅 Windows）→ internal/hashing / internal/clipboard / internal/platform；
-clipboard → hashing 只用到算法名归一化与长度映射，platform → hashing 只用到算法列表。
+依赖方向：main → internal/compute / internal/hashing / internal/clipboard / internal/platform；
+gui（仅 Windows）→ internal/compute / internal/hashing / internal/clipboard / internal/platform；
+compute → hashing；clipboard → hashing 只用到算法名归一化与长度映射，platform → hashing 只用到算法列表。
 
 ## 工作原理
 
-1. `computeHashes` 启动一个读线程 + 每个算法一个工作线程；读线程每读满一块（默认 4 MB）就把同一份数据发给所有工作线程，再读下一块（通道容量 2，内存有界），读盘与计算重叠；读缓冲循环复用（默认 4 块，引用计数归零后还给缓冲池），并按已知的 `fileSize` 裁剪（小文件块大小不超过文件大小、块数按需减少，避免白分配/清零 16 MB）
+1. `compute.File` 启动一个读线程 + 每个算法一个工作线程；读线程每读满一块（默认 4 MB）就把同一份数据发给所有工作线程，再读下一块（通道容量 2，内存有界），读盘与计算重叠；读缓冲循环复用（默认 4 块，引用计数归零后还给缓冲池），并按已知的 `fileSize` 裁剪（小文件块大小不超过文件大小、块数按需减少，避免白分配/清零 16 MB）。命令行版与 GUI 共用这条管线（GUI 通过可选的 `Progress` 回调驱动进度条）
 2. 每个工作线程用各自的哈希实例（AVX2 SHA-2 或 Go 标准库）增量更新，结束后输出大写十六进制
 3. 剪贴板文本用 O(n) 手写扫描（不用正则，避免超长/病态文本下的性能塌方）识别出 `(算法, 哈希)` 候选，与计算结果按算法比对（不区分大小写）；剪贴板读取/解析与哈希计算并发，若剪贴板含未预置算法（如 `sha1:xxxx`），计算完成后在页缓存上补算缺的算法；常规摘要按 32..128 位十六进制解析（裸十六进制可识别），CRC32 等短摘要只接受带算法前缀且长度恰好的 8 位十六进制（裸 8 位不识别，避免误报）；一致的算法在输出时整行高亮
 
@@ -133,10 +134,10 @@ gcc -O2 -o openssl_bench bench/openssl_bench.c -lcrypto
 # 设置 BENCH_OPENSSL_BIN="$PWD/openssl_bench" 可加 OpenSSL 子进程，ABCCBA 配对 25 轮）
 go test -tags benchsha256 -run 'TestBench(SHA256|SHA384|SHA512|MD5)$' -v ./internal/hashing
 
-# 端到端 computeHashes 基准（单算法 vs 默认三算法、热文件 vs 冷文件；
+# 端到端 compute.File 基准（单算法 vs 默认三算法、热文件 vs 冷文件；
 # 默认 64 MiB 与 256 MiB 两档，可用 BENCH_COMPUTE_MIB 覆盖为单档；
 # 冷文件驱逐页缓存仅 linux/amd64 支持）
-go test -tags benchsha256 -run '^$' -bench '^BenchmarkComputeHashes$' -benchtime=5x -v .
+go test -tags benchsha256 -run '^$' -bench '^BenchmarkComputeHashes$' -benchtime=5x -v ./internal/compute
 
 # CLI 端到端基准（10 KB / 1 MB / 256 MiB 热/冷；BENCH_CLI_BIN 可指定旧版二进制做前后对比；
 # 冷文件驱逐页缓存仅 linux/amd64 支持）
@@ -161,7 +162,7 @@ go test -tags benchsha256 -run '^$' -bench '^BenchmarkCLI$' -benchtime=10x -v .
 | `test-race` | `ubuntu-latest` | `go test -race ./...` |
 | `test-purego` | `ubuntu-latest` | `go vet/test -tags purego ./...` + 纯 Go 回退二进制冒烟 |
 | `test-goamd64` | `ubuntu-latest` | `GOAMD64=v1/v2/v3` 三种微架构基线各跑一遍 `go vet` + `go test` |
-| `test-qemu-cpus` | `ubuntu-latest` | 用 `qemu-x86_64` 分别模拟 `qemu64`（无 AVX2）、`Haswell`（AVX2+BMI2 无 SHA-NI）、`Icelake-Server`（带 SHA-NI）、`max`，跑 internal/hashing 的哈希测试与根包/剪贴板测试，再做二进制冒烟，覆盖检测分支（无 AVX2 回退标准库 / AVX2 汇编 / 有 SHA-NI 交给标准库） |
+| `test-qemu-cpus` | `ubuntu-latest` | 用 `qemu-x86_64` 分别模拟 `qemu64`（无 AVX2）、`Haswell`（AVX2+BMI2 无 SHA-NI）、`Icelake-Server`（带 SHA-NI）、`max`，跑 internal/hashing 的哈希测试与根包/计算管线（internal/compute）/剪贴板测试，再做二进制冒烟，覆盖检测分支（无 AVX2 回退标准库 / AVX2 汇编 / 有 SHA-NI 交给标准库） |
 | `fuzz-smoke` | `ubuntu-latest` | `FuzzSHA256AVX2`、`FuzzSHA224AVX2`、`FuzzSHA512AVX2`、`FuzzParseClipboard`、`FuzzParseArgs` 各 fuzz 25 秒 |
 | `build` | `ubuntu-latest` | 交叉编译 4 个非 Windows 产物（linux/darwin × amd64/arm64；加上 Windows 共 5 个发布产物） |
 

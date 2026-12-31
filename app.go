@@ -8,8 +8,23 @@ import (
 	"time"
 
 	"github.com/Ausli/file-hasher/internal/clipboard"
+	"github.com/Ausli/file-hasher/internal/compute"
+	"github.com/Ausli/file-hasher/internal/hashing"
 	"github.com/Ausli/file-hasher/internal/platform"
 )
+
+// newStateFactory 返回创建哈希状态的工厂：默认走 hashing.NewState（翻译版 AVX2 汇编 +
+// Go 标准库）；HASH_DEBUG=1 时在 stderr 打印当前 CPU 实际可用的引擎。
+func newStateFactory() func(string) (hashing.State, error) {
+	if strings.TrimSpace(os.Getenv("HASH_DEBUG")) != "" {
+		if hashing.NativeAvailable() {
+			fmt.Fprintf(os.Stderr, "[engine] Go 标准库 + AVX2 %s 汇编\n", strings.Join(hashing.NativeAlgorithms(), "/"))
+		} else {
+			fmt.Fprintln(os.Stderr, "[engine] Go 标准库")
+		}
+	}
+	return hashing.NewState
+}
 
 // clipboardResult 是后台剪贴板读取/解析 goroutine 的结果。
 type clipboardResult struct {
@@ -53,7 +68,13 @@ func doWork(opts *options, start time.Time) int {
 	// 执行哈希计算（先用请求/默认的算法列表，不等剪贴板）
 	printLine(styleCyan, fmt.Sprintf("🔍 开始计算哈希值（%s）...\n", strings.Join(opts.algorithms, "、")))
 	factory := newStateFactory()
-	results, readErr := computeHashes(absPath, info.Size(), opts.algorithms, opts.chunkBytes, factory)
+	results, readErr := compute.File(compute.Options{
+		Path:       absPath,
+		FileSize:   info.Size(),
+		Algorithms: opts.algorithms,
+		ChunkSize:  opts.chunkBytes,
+		NewState:   factory,
+	})
 	if readErr != nil {
 		printLine(styleRed, fmt.Sprintf("\n[错误] 读取文件失败: %s", readErr.Error()))
 		return 1
@@ -88,7 +109,13 @@ func doWork(opts *options, start time.Time) int {
 	}
 	if len(missing) > 0 {
 		printLine(styleCyan, fmt.Sprintf("📋 剪贴板含未预置的算法（%s），补充计算中...\n", strings.Join(missing, "、")))
-		extra, extraErr := computeHashes(absPath, info.Size(), missing, opts.chunkBytes, factory)
+		extra, extraErr := compute.File(compute.Options{
+			Path:       absPath,
+			FileSize:   info.Size(),
+			Algorithms: missing,
+			ChunkSize:  opts.chunkBytes,
+			NewState:   factory,
+		})
 		if extraErr != nil {
 			printLine(styleRed, fmt.Sprintf("\n[错误] 读取文件失败: %s", extraErr.Error()))
 			return 1
@@ -99,8 +126,8 @@ func doWork(opts *options, start time.Time) int {
 	// 汇总计算结果，并找出与剪贴板一致的算法
 	computed := make(map[string]string, len(results))
 	for _, r := range results {
-		if r.err == nil {
-			computed[r.name] = strings.ToUpper(r.hex)
+		if r.Err == nil {
+			computed[r.Name] = strings.ToUpper(r.Hex)
 		}
 	}
 	matched := clipboard.Match(clipCands, computed)

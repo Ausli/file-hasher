@@ -4,7 +4,7 @@ name: SHA256 AVX2 Bench
 # 避免 4 个 job 并发覆盖），本地用 git fetch 即可读取（无需 gh CLI 或 Actions 日志下载权限）。
 # 注：runner 具体 CPU 型号由 GitHub 托管池分配（EPYC/Xeon 混合），比较时以 <id>.txt 里的 lscpu 为准。
 # 同一 job 内对比 生产实现 / 生成器变体 / 标准库 / OpenSSL（ABCCBA 配对；SHA-256/384/512/MD5），
-# 并跑 computeHashes 端到端基准（单算法 vs 默认三算法、热文件 vs 冷文件；冷文件仅 Linux）。
+# 并跑 compute.File 端到端基准（单算法 vs 默认三算法、热文件 vs 冷文件；冷文件仅 Linux）。
 # 不同 runner 硬件之间只比较比值（绝对 MB/s 不可跨 job 比）。
 on:
   workflow_dispatch:
@@ -93,7 +93,7 @@ jobs:
           set -o pipefail
           CPU=$(($(nproc) - 1))
           BENCH_OPENSSL_BIN="$PWD/openssl_bench" taskset -c "$CPU" go test -tags benchsha256 -run 'TestBench(SHA256|SHA384|SHA512|MD5)$' -v -count=1 ./internal/hashing 2>&1 | tee bench.txt || true
-          go test -tags benchsha256 -run '^$' -bench '^BenchmarkComputeHashes$' -benchtime=5x -v . 2>&1 | tee -a bench.txt || true
+          go test -tags benchsha256 -run '^$' -bench '^BenchmarkComputeHashes$' -benchtime=5x -v ./internal/compute 2>&1 | tee -a bench.txt || true
           cat sysinfo.txt bench.txt > bench-result.txt 2>/dev/null || true
 
       - name: Run benchmark (Windows)
@@ -102,7 +102,7 @@ jobs:
         run: |
           set -o pipefail
           go test -tags benchsha256 -run 'TestBench(SHA256|SHA384|SHA512|MD5)$' -v -count=1 ./internal/hashing 2>&1 | tee bench.txt || true
-          go test -tags benchsha256 -run '^$' -bench '^BenchmarkComputeHashes$' -benchtime=5x -v . 2>&1 | tee -a bench.txt || true
+          go test -tags benchsha256 -run '^$' -bench '^BenchmarkComputeHashes$' -benchtime=5x -v ./internal/compute 2>&1 | tee -a bench.txt || true
           cat sysinfo.txt bench.txt > bench-result.txt 2>/dev/null || true
 
       - name: Publish result to bench-results

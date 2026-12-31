@@ -2,27 +2,25 @@
 
 // FileHasher-GUI：file-hasher 的图形窗口版本（windowsgui 子系统），供 Windows 右键菜单使用。
 //
-// 计算逻辑与命令行版（FileHasher.exe，console 子系统）共用 internal/hashing、
-// internal/clipboard、internal/platform；窗口用 Win32 GDI 自绘（无第三方依赖），
+// 计算逻辑与命令行版（FileHasher.exe，console 子系统）共用 internal/compute（读盘与计算管线）、
+// internal/hashing、internal/clipboard、internal/platform；窗口用 Win32 GDI 自绘（无第三方依赖），
 // 显示文件名/路径/大小/时间与各算法哈希，支持逐项复制和全部复制，并显示剪贴板比对结果。
 //
 // 构建：go build -ldflags "-s -w -H=windowsgui" -o FileHasher-GUI.exe ./gui
 package main
 
 import (
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 
 	"github.com/Ausli/file-hasher/internal/clipboard"
+	"github.com/Ausli/file-hasher/internal/compute"
 	"github.com/Ausli/file-hasher/internal/hashing"
 	"github.com/Ausli/file-hasher/internal/platform"
 )
@@ -141,38 +139,6 @@ func updateProgress(v int64) {
 	}
 }
 
-func hashFile(path, name string) (string, error) {
-	st, err := hashing.NewState(name)
-	if err != nil {
-		return "", err
-	}
-	defer st.Close()
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	buf := make([]byte, 1<<20)
-	var done int64
-	for {
-		n, rerr := f.Read(buf)
-		if n > 0 {
-			done += int64(n)
-			updateProgress(done)
-			if werr := st.Write(buf[:n]); werr != nil {
-				return "", werr
-			}
-		}
-		if rerr == io.EOF {
-			break
-		}
-		if rerr != nil {
-			return "", rerr
-		}
-	}
-	return strings.ToUpper(hex.EncodeToString(st.Sum())), nil
-}
-
 func formatSize(b int64) string {
 	const unit = 1024
 	if b < unit {
@@ -234,23 +200,29 @@ func main() {
 	}
 
 	// 哈希计算放到后台 goroutine：窗口先显示「正在计算…」+ 进度，算完后更新界面。
-	// （之前是先 wg.Wait() 算完再开窗口，大文件时界面迟迟不出现，看起来像卡死）
+	// 计算管线与命令行版共用 internal/compute：一次读盘、多算法并行（大文件不再每个算法各读一遍）。
 	showWindow(base, func() displayData {
 		results := make([]displayRow, len(algos))
-		var wg sync.WaitGroup
-		for i, name := range algos {
-			wg.Add(1)
-			go func(i int, name string) {
-				defer wg.Done()
-				h, herr := hashFile(absPath, name)
-				if herr != nil {
-					results[i] = displayRow{name: name, value: "错误: " + herr.Error()}
-					return
+		res, cerr := compute.File(compute.Options{
+			Path:       absPath,
+			FileSize:   info.Size(),
+			Algorithms: algos,
+			ChunkSize:  4 << 20, // 与命令行版默认块大小一致
+			Progress:   updateProgress,
+		})
+		if cerr != nil {
+			for i, name := range algos {
+				results[i] = displayRow{name: name, value: "错误: " + cerr.Error()}
+			}
+		} else {
+			for i, r := range res {
+				value := r.Hex
+				if r.Err != nil {
+					value = "错误: " + r.Err.Error()
 				}
-				results[i] = displayRow{name: name, value: h}
-			}(i, name)
+				results[i] = displayRow{name: r.Name, value: value}
+			}
 		}
-		wg.Wait()
 
 		computed := make(map[string]string, len(results))
 		for _, r := range results {

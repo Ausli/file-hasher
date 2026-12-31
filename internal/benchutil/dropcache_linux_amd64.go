@@ -1,6 +1,6 @@
-//go:build benchsha256 && linux && amd64
+//go:build linux && amd64
 
-package main
+package benchutil
 
 import (
 	"os"
@@ -9,9 +9,9 @@ import (
 
 const posixFadvDontNeed = 4 // POSIX_FADV_DONTNEED
 
-// dropFileCache 用 posix_fadvise(POSIX_FADV_DONTNEED) 驱逐 path 的页缓存。
+// DropFileCache 用 posix_fadvise(POSIX_FADV_DONTNEED) 驱逐 path 的页缓存。
 // 返回 supported=false 表示平台不支持；当前仅 linux/amd64 实现。
-func dropFileCache(path string) (supported bool, err error) {
+func DropFileCache(path string) (supported bool, err error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return true, err
