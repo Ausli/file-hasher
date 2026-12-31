@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"unicode/utf16"
 	"unsafe"
+
+	"github.com/Ausli/file-hasher/internal/platform"
 )
 
 func logErr(msg string) {
@@ -67,10 +69,6 @@ var (
 	procGetSystemMetrics              = user32.NewProc("GetSystemMetrics")
 	procSystemParametersInfoW         = user32.NewProc("SystemParametersInfoW")
 	procSetScrollInfo                 = user32.NewProc("SetScrollInfo")
-	procOpenClipboard                 = user32.NewProc("OpenClipboard")
-	procEmptyClipboard                = user32.NewProc("EmptyClipboard")
-	procSetClipboardData              = user32.NewProc("SetClipboardData")
-	procCloseClipboard                = user32.NewProc("CloseClipboard")
 
 	procCreateFontW            = gdi32.NewProc("CreateFontW")
 	procSelectObject           = gdi32.NewProc("SelectObject")
@@ -90,9 +88,6 @@ var (
 	procDwmSetWindowAttribute = dwmapi.NewProc("DwmSetWindowAttribute")
 	procGetModuleHandleW      = kernel32.NewProc("GetModuleHandleW")
 	procGetLastError          = kernel32.NewProc("GetLastError")
-	procGlobalAlloc           = kernel32.NewProc("GlobalAlloc")
-	procGlobalLock            = kernel32.NewProc("GlobalLock")
-	procGlobalUnlock          = kernel32.NewProc("GlobalUnlock")
 	procRegGetValueW          = advapi32.NewProc("RegGetValueW")
 )
 
@@ -167,9 +162,7 @@ const (
 	clipDefaultPrecis = 0
 	defaultPitch      = 0
 
-	gmemMoveable  = 0x0002
-	cfUnicodeText = 13
-	srcCopy       = 0x00CC0020
+	srcCopy = 0x00CC0020
 
 	tmeLeave = 0x00000002
 
@@ -713,37 +706,6 @@ func paintContent(hdc uintptr, client rect) {
 	}
 }
 
-// ---------------------------------------------------------------- 剪贴板
-
-func uintptrToPointer(p uintptr) unsafe.Pointer {
-	return *(*unsafe.Pointer)(unsafe.Pointer(&p))
-}
-
-func setClipboardText(hwnd uintptr, text string) bool {
-	u := utf16.Encode([]rune(text))
-	u = append(u, 0)
-	if r, _, _ := procOpenClipboard.Call(hwnd); r == 0 {
-		return false
-	}
-	defer procCloseClipboard.Call()
-	procEmptyClipboard.Call()
-	h, _, _ := procGlobalAlloc.Call(gmemMoveable, uintptr(len(u))*2)
-	if h == 0 {
-		return false
-	}
-	p, _, _ := procGlobalLock.Call(h)
-	if p == 0 {
-		return false
-	}
-	dst := unsafe.Slice((*uint16)(uintptrToPointer(p)), len(u))
-	copy(dst, u)
-	procGlobalUnlock.Call(h)
-	if r, _, _ := procSetClipboardData.Call(cfUnicodeText, h); r == 0 {
-		return false
-	}
-	return true
-}
-
 // ---------------------------------------------------------------- 交互
 
 func hitButton(x, y int32) int {
@@ -762,7 +724,7 @@ func activateButton(hwnd uintptr, idx int) {
 	switch id := gButtons[idx].id; {
 	case id >= 0 && id < len(gData.rows):
 		row := gData.rows[id]
-		if setClipboardText(hwnd, row.value) {
+		if platform.WriteClipboardText(row.value) == nil {
 			gCopied = "已复制 " + row.name
 			startCopiedTimer(hwnd)
 		}
@@ -771,7 +733,7 @@ func activateButton(hwnd uintptr, idx int) {
 		for _, r := range gData.rows {
 			sb.WriteString(r.name + ": " + r.value + "\r\n")
 		}
-		if setClipboardText(hwnd, strings.TrimRight(sb.String(), "\r\n")) {
+		if platform.WriteClipboardText(strings.TrimRight(sb.String(), "\r\n")) == nil {
 			gCopied = "已复制全部"
 			startCopiedTimer(hwnd)
 		}

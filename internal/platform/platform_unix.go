@@ -108,6 +108,11 @@ func ReadClipboardText() (string, error) {
 	return "", errors.New("无文本内容")
 }
 
+// WriteClipboardText 在非 Windows 平台暂不提供写入（图形界面仅 Windows）。
+func WriteClipboardText(text string) error {
+	return errors.New("剪贴板写入仅支持 Windows")
+}
+
 // ---------------------------------------------------------------- 右键菜单（仅 Windows）
 
 // InstallMenu 在非 Windows 平台返回错误。

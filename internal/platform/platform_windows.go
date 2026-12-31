@@ -28,17 +28,21 @@ var (
 	procSetConsoleMode          = kernel32.NewProc("SetConsoleMode")
 	procGlobalLock              = kernel32.NewProc("GlobalLock")
 	procGlobalUnlock            = kernel32.NewProc("GlobalUnlock")
+	procGlobalAlloc             = kernel32.NewProc("GlobalAlloc")
 
 	user32                         = syscall.NewLazyDLL("user32.dll")
 	procOpenClipboard              = user32.NewProc("OpenClipboard")
 	procCloseClipboard             = user32.NewProc("CloseClipboard")
+	procEmptyClipboard             = user32.NewProc("EmptyClipboard")
 	procGetClipboardData           = user32.NewProc("GetClipboardData")
+	procSetClipboardData           = user32.NewProc("SetClipboardData")
 	procIsClipboardFormatAvailable = user32.NewProc("IsClipboardFormatAvailable")
 )
 
 const (
 	stdOutputHandle = uintptr(0xFFFFFFF5) // (DWORD)-11
 	cfUnicodeText   = 13
+	gmemMoveable    = 0x0002
 )
 
 // styleAttr 把语义化样式映射成 Win32 控制台文字属性。
@@ -169,6 +173,35 @@ func ReadClipboardText() (string, error) {
 		n++
 	}
 	return syscall.UTF16ToString(unsafe.Slice((*uint16)(uintptrToPointer(base)), n)), nil
+}
+
+// WriteClipboardText 把纯文本写入剪贴板（CF_UNICODETEXT）。
+func WriteClipboardText(text string) error {
+	// OpenClipboard/CloseClipboard 要求在同一线程内成对调用
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	u := syscall.StringToUTF16(text) // 含结尾 0，长度按 UTF-16 码元计
+	if r, _, _ := procOpenClipboard.Call(0); r == 0 {
+		return errors.New("剪贴板被其他程序占用，无法写入")
+	}
+	defer procCloseClipboard.Call()
+	procEmptyClipboard.Call()
+
+	h, _, _ := procGlobalAlloc.Call(gmemMoveable, uintptr(len(u))*2)
+	if h == 0 {
+		return errors.New("剪贴板内存分配失败")
+	}
+	p, _, _ := procGlobalLock.Call(h)
+	if p == 0 {
+		return errors.New("剪贴板写入失败")
+	}
+	copy(unsafe.Slice((*uint16)(uintptrToPointer(p)), len(u)), u)
+	procGlobalUnlock.Call(h)
+	if r, _, _ := procSetClipboardData.Call(cfUnicodeText, h); r == 0 {
+		return errors.New("剪贴板写入失败")
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------- 右键菜单安装（当前用户，无需管理员）
