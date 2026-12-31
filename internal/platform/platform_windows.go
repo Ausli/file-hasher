@@ -128,21 +128,25 @@ func uintptrToPointer(p uintptr) unsafe.Pointer {
 	return *(*unsafe.Pointer)(unsafe.Pointer(&p))
 }
 
+// openClipboard 打开剪贴板：剪贴板可能正被其他程序短暂占用，最多重试 10 次（每次 30ms）。
+// 调用方需先 runtime.LockOSThread，保证 OpenClipboard/CloseClipboard 在同一线程内成对调用。
+func openClipboard() bool {
+	for i := 0; i < 10; i++ {
+		if r, _, _ := procOpenClipboard.Call(0); r != 0 {
+			return true
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	return false
+}
+
 // ReadClipboardText 读取剪贴板里的纯文本（CF_UNICODETEXT）；没有文本时返回错误。
 func ReadClipboardText() (string, error) {
 	// OpenClipboard/CloseClipboard 要求在同一线程内成对调用
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
-	opened := false
-	for i := 0; i < 10; i++ {
-		if r, _, _ := procOpenClipboard.Call(0); r != 0 {
-			opened = true
-			break
-		}
-		time.Sleep(30 * time.Millisecond) // 剪贴板可能正被其他程序占用
-	}
-	if !opened {
+	if !openClipboard() {
 		return "", errors.New("剪贴板被其他程序占用，无法读取")
 	}
 	defer procCloseClipboard.Call()
@@ -180,7 +184,7 @@ func WriteClipboardText(text string) error {
 	defer runtime.UnlockOSThread()
 
 	u := syscall.StringToUTF16(text) // 含结尾 0，长度按 UTF-16 码元计
-	if r, _, _ := procOpenClipboard.Call(0); r == 0 {
+	if !openClipboard() {
 		return errors.New("剪贴板被其他程序占用，无法写入")
 	}
 	defer procCloseClipboard.Call()
