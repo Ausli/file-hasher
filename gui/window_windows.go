@@ -65,6 +65,8 @@ var (
 	procSetProcessDpiAwarenessContext = user32.NewProc("SetProcessDpiAwarenessContext")
 	procGetDpiForSystem               = user32.NewProc("GetDpiForSystem")
 	procGetSystemMetrics              = user32.NewProc("GetSystemMetrics")
+	procSystemParametersInfoW         = user32.NewProc("SystemParametersInfoW")
+	procSetScrollInfo                 = user32.NewProc("SetScrollInfo")
 	procOpenClipboard                 = user32.NewProc("OpenClipboard")
 	procEmptyClipboard                = user32.NewProc("EmptyClipboard")
 	procSetClipboardData              = user32.NewProc("SetClipboardData")
@@ -83,6 +85,7 @@ var (
 	procCreateCompatibleBitmap = gdi32.NewProc("CreateCompatibleBitmap")
 	procBitBlt                 = gdi32.NewProc("BitBlt")
 	procDeleteDC               = gdi32.NewProc("DeleteDC")
+	procSetViewportOrgEx       = gdi32.NewProc("SetViewportOrgEx")
 
 	procDwmSetWindowAttribute = dwmapi.NewProc("DwmSetWindowAttribute")
 	procGetModuleHandleW      = kernel32.NewProc("GetModuleHandleW")
@@ -101,14 +104,34 @@ const (
 	wmSetIcon     = 0x0080
 	wmKeyDown     = 0x0100
 	wmTimer       = 0x0113
+	wmVScroll     = 0x0115
 	wmMouseMove   = 0x0200
 	wmLButtonDown = 0x0201
+	wmMouseWheel  = 0x020A
 	wmMouseLeave  = 0x02A3
 	wmAppDone     = 0x8001 // 自定义消息：后台计算完成
 
 	wsPopup   = 0x80000000
 	wsCaption = 0x00C00000
 	wsSysMenu = 0x00080000
+	wsVScroll = 0x00200000
+
+	sbVert = 1
+
+	sbLineUp        = 0
+	sbLineDown      = 1
+	sbPageUp        = 2
+	sbPageDown      = 3
+	sbThumbPosition = 4
+	sbThumbTrack    = 5
+	sbTop           = 6
+	sbBottom        = 7
+
+	sifRange = 0x0001
+	sifPage  = 0x0002
+	sifPos   = 0x0004
+
+	spiGetWorkArea = 0x0030
 
 	swShow       = 5
 	cwUseDefault = 0x80000000
@@ -153,8 +176,9 @@ const (
 	swpNoZOrder   = 0x0004
 	swpNoActivate = 0x0010
 
-	smCxScreen = 0
-	smCyScreen = 1
+	smCxScreen  = 0
+	smCyScreen  = 1
+	smCxVScroll = 2
 )
 
 // ---------------------------------------------------------------- Win32 结构体
@@ -180,6 +204,16 @@ type paintStruct struct {
 	FRestore    int32
 	FIncUpdate  int32
 	RgbReserved [32]byte
+}
+
+type scrollInfo struct {
+	CbSize    uint32
+	FMask     uint32
+	NMin      int32
+	NMax      int32
+	NPage     uint32
+	NPos      int32
+	NTrackPos int32
 }
 
 type wndClassExW struct {
@@ -238,9 +272,13 @@ var (
 		copyAll, close             rect
 		errRect                    rect
 	}
-	gValueLines [][]string
-	gClientH    int32
-	gResultsCh  chan displayData
+	gValueLines  [][]string
+	gClientH     int32 // 内容总高度（可能大于可视高度）
+	gBaseClientW int32 // 窗口客户区宽度（含滚动条占位，不含窗口边框）
+	gViewH       int32 // 当前可视高度（受屏幕工作区限制）
+	gScrollY     int32 // 内容滚动偏移（0..gMaxScroll）
+	gMaxScroll   int32
+	gResultsCh   chan displayData
 )
 
 func rgb(r, g, b uint32) uint32 { return r | g<<8 | b<<16 }
@@ -549,6 +587,11 @@ func paintContent(hdc uintptr, client rect) {
 	pal := currentPalette()
 	fillRect(hdc, client, pal.bg)
 
+	// 滚动偏移：逻辑坐标整体上移 gScrollY（绘制区域仍由客户区裁剪）。
+	if gScrollY != 0 {
+		procSetViewportOrgEx.Call(hdc, 0, uintptr(uint32(-gScrollY)), 0)
+	}
+
 	if gData.errMsg != "" {
 		// 错误模式：标题 + 错误正文（自动折行）+ 「关闭」按钮
 		drawText(hdc, gFonts.title, pal.fg, gRects.title, gData.fileName, dtLeft|dtSingleLine|dtEndEllipsis)
@@ -699,6 +742,180 @@ func startCopiedTimer(hwnd uintptr) {
 	procSetTimer.Call(hwnd, 1, 1800, 0)
 }
 
+// ---------------------------------------------------------------- 滚动
+
+func workArea() rect {
+	var r rect
+	if ok, _, _ := procSystemParametersInfoW.Call(spiGetWorkArea, 0, uintptr(unsafe.Pointer(&r)), 0); ok != 0 && r.R > r.L && r.B > r.T {
+		return r
+	}
+	scrW, _, _ := procGetSystemMetrics.Call(smCxScreen)
+	scrH, _, _ := procGetSystemMetrics.Call(smCyScreen)
+	return rect{0, 0, int32(scrW), int32(scrH)}
+}
+
+// maxClientHeight 返回窗口客户区允许的最大高度（不超过屏幕工作区，预留少量边距）。
+func maxClientHeight() int32 {
+	wa := workArea()
+	rc := rect{0, 0, 100, 100}
+	procAdjustWindowRectEx.Call(uintptr(unsafe.Pointer(&rc)), uintptr(wsPopup|wsCaption|wsSysMenu|wsVScroll), 0, 0)
+	overhead := (rc.B - rc.T) - 100
+	maxH := (wa.B - wa.T) - overhead - int32(12*gScale)
+	minH := int32(260 * gScale)
+	if maxH < minH {
+		maxH = minH
+	}
+	return maxH
+}
+
+func scrollTo(hwnd uintptr, y int32) {
+	if y < 0 {
+		y = 0
+	}
+	if y > gMaxScroll {
+		y = gMaxScroll
+	}
+	if y == gScrollY {
+		return
+	}
+	gScrollY = y
+	si := scrollInfo{
+		CbSize: uint32(unsafe.Sizeof(scrollInfo{})),
+		FMask:  sifPos,
+		NPos:   y,
+	}
+	procSetScrollInfo.Call(hwnd, sbVert, uintptr(unsafe.Pointer(&si)), 1)
+	procInvalidateRect.Call(hwnd, 0, 0)
+}
+
+func scrollBy(hwnd uintptr, dy int32) {
+	scrollTo(hwnd, gScrollY+dy)
+}
+
+func handleVScroll(hwnd uintptr, wparam uintptr) {
+	line := int32(48 * gScale)
+	page := gViewH - line
+	if page < line {
+		page = line
+	}
+	switch wparam & 0xFFFF {
+	case sbLineUp:
+		scrollBy(hwnd, -line)
+	case sbLineDown:
+		scrollBy(hwnd, line)
+	case sbPageUp:
+		scrollBy(hwnd, -page)
+	case sbPageDown:
+		scrollBy(hwnd, page)
+	case sbThumbPosition, sbThumbTrack:
+		scrollTo(hwnd, int32(int16((wparam>>16)&0xFFFF)))
+	case sbTop:
+		scrollTo(hwnd, 0)
+	case sbBottom:
+		scrollTo(hwnd, gMaxScroll)
+	}
+}
+
+// fitWindow 按内容高度决定窗口高度（超过屏幕工作区时启用垂直滚动），并同步滚动条。
+func fitWindow(hwnd uintptr, baseClientW int32) {
+	hdc, _, _ := procGetDC.Call(hwnd)
+	defer procReleaseDC.Call(hwnd, hdc)
+
+	sbW := int32(0)
+	if r, _, _ := procGetSystemMetrics.Call(smCxVScroll); r > 0 {
+		sbW = int32(r)
+	}
+	maxH := maxClientHeight()
+	scrollbar := gMaxScroll > 0
+	var viewH, usableW int32
+	for i := 0; i < 4; i++ {
+		usableW = baseClientW
+		if scrollbar {
+			usableW -= sbW
+		}
+		if usableW < 200 {
+			usableW = 200
+		}
+		layout(usableW, hdc)
+		viewH = gClientH
+		if viewH > maxH {
+			viewH = maxH
+		}
+		want := gClientH > viewH
+		if want == scrollbar {
+			break
+		}
+		scrollbar = want
+	}
+	// 用最终宽度重新布局一次，确保 gRects 与滚动条状态一致。
+	usableW = baseClientW
+	if scrollbar {
+		usableW -= sbW
+	}
+	if usableW < 200 {
+		usableW = 200
+	}
+	layout(usableW, hdc)
+	viewH = gClientH
+	if viewH > maxH {
+		viewH = maxH
+	}
+	gViewH = viewH
+	gMaxScroll = gClientH - viewH
+	if gMaxScroll < 0 {
+		gMaxScroll = 0
+	}
+	if gScrollY < 0 {
+		gScrollY = 0
+	}
+	if gScrollY > gMaxScroll {
+		gScrollY = gMaxScroll
+	}
+	nMax := gClientH - 1
+	if nMax < 0 {
+		nMax = 0
+	}
+	si := scrollInfo{
+		CbSize: uint32(unsafe.Sizeof(scrollInfo{})),
+		FMask:  sifRange | sifPage | sifPos,
+		NMin:   0,
+		NMax:   nMax,
+		NPage:  uint32(viewH),
+		NPos:   gScrollY,
+	}
+	procSetScrollInfo.Call(hwnd, sbVert, uintptr(unsafe.Pointer(&si)), 1)
+
+	rc := rect{0, 0, baseClientW, viewH}
+	procAdjustWindowRectEx.Call(uintptr(unsafe.Pointer(&rc)), uintptr(wsPopup|wsCaption|wsSysMenu|wsVScroll), 0, 0)
+	var wr rect
+	procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&wr)))
+	procSetWindowPos.Call(hwnd, 0, uintptr(wr.L), uintptr(wr.T), uintptr(rc.R-rc.L), uintptr(rc.B-rc.T), swpNoZOrder|swpNoActivate)
+	procInvalidateRect.Call(hwnd, 0, 0)
+}
+
+func clampToWorkArea(hwnd uintptr) {
+	var wr rect
+	procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&wr)))
+	wa := workArea()
+	w, h := wr.R-wr.L, wr.B-wr.T
+	x, y := wr.L, wr.T
+	if x+w > wa.R {
+		x = wa.R - w
+	}
+	if y+h > wa.B {
+		y = wa.B - h
+	}
+	if x < wa.L {
+		x = wa.L
+	}
+	if y < wa.T {
+		y = wa.T
+	}
+	if x != wr.L || y != wr.T {
+		procSetWindowPos.Call(hwnd, 0, uintptr(x), uintptr(y), uintptr(w), uintptr(h), swpNoZOrder|swpNoActivate)
+	}
+}
+
 func wndProc(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {
 	switch msg {
 	case wmPaint:
@@ -708,7 +925,7 @@ func wndProc(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {
 		return 1
 	case wmMouseMove:
 		x := int32(int16(lparam & 0xFFFF))
-		y := int32(int16((lparam >> 16) & 0xFFFF))
+		y := int32(int16((lparam>>16)&0xFFFF)) + gScrollY
 		idx := hitButton(x, y)
 		if idx != gHover {
 			gHover = idx
@@ -725,8 +942,25 @@ func wndProc(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {
 		return 0
 	case wmLButtonDown:
 		x := int32(int16(lparam & 0xFFFF))
-		y := int32(int16((lparam >> 16) & 0xFFFF))
+		y := int32(int16((lparam>>16)&0xFFFF)) + gScrollY
 		activateButton(hwnd, hitButton(x, y))
+		return 0
+	case wmMouseWheel:
+		delta := int32(int16((wparam >> 16) & 0xFFFF))
+		if delta != 0 && gMaxScroll > 0 {
+			step := delta * int32(64*gScale) / 120
+			if step == 0 {
+				if delta > 0 {
+					step = int32(48 * gScale)
+				} else {
+					step = -int32(48 * gScale)
+				}
+			}
+			scrollBy(hwnd, -step)
+		}
+		return 0
+	case wmVScroll:
+		handleVScroll(hwnd, wparam)
 		return 0
 	case wmSetCursor:
 		if lparam&0xFFFF == 1 /* HTCLIENT */ && gHover >= 0 {
@@ -772,20 +1006,8 @@ var gWndProc = syscall.NewCallback(wndProc)
 
 // relayout 重新计算布局并调整窗口尺寸（后台计算完成、界面内容变化后调用）。
 func relayout(hwnd uintptr) {
-	var cr rect
-	procGetClientRect.Call(hwnd, uintptr(unsafe.Pointer(&cr)))
-	clientW := cr.R - cr.L
-	hdc, _, _ := procGetDC.Call(hwnd)
-	layout(clientW, hdc)
-	procReleaseDC.Call(hwnd, hdc)
-
-	var wr rect
-	procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&wr)))
-	style := uint32(wsPopup | wsCaption | wsSysMenu)
-	rc := rect{0, 0, clientW, gClientH}
-	procAdjustWindowRectEx.Call(uintptr(unsafe.Pointer(&rc)), uintptr(style), 0, 0)
-	procSetWindowPos.Call(hwnd, 0, uintptr(wr.L), uintptr(wr.T), uintptr(rc.R-rc.L), uintptr(rc.B-rc.T), swpNoZOrder|swpNoActivate)
-	procInvalidateRect.Call(hwnd, 0, 0)
+	fitWindow(hwnd, gBaseClientW)
+	clampToWorkArea(hwnd)
 }
 
 func showWindow(initial displayData, compute func() displayData) {
@@ -826,8 +1048,11 @@ func showWindow(initial displayData, compute func() displayData) {
 		return
 	}
 
-	style := uint32(wsPopup | wsCaption | wsSysMenu)
+	style := uint32(wsPopup | wsCaption | wsSysMenu | wsVScroll)
 	clientW := int32(680 * gScale)
+	gBaseClientW = clientW
+	gScrollY = 0
+	gMaxScroll = 0
 
 	rc := rect{0, 0, clientW, 200}
 	procAdjustWindowRectEx.Call(uintptr(unsafe.Pointer(&rc)), uintptr(style), 0, 0)
@@ -842,23 +1067,19 @@ func showWindow(initial displayData, compute func() displayData) {
 	}
 
 	initFonts()
-	hdc, _, _ := procGetDC.Call(hwnd)
-	layout(clientW, hdc)
-	procReleaseDC.Call(hwnd, hdc)
-
-	rc = rect{0, 0, clientW, gClientH}
-	procAdjustWindowRectEx.Call(uintptr(unsafe.Pointer(&rc)), uintptr(style), 0, 0)
-	winW := rc.R - rc.L
-	winH := rc.B - rc.T
-	scrW, _, _ := procGetSystemMetrics.Call(smCxScreen)
-	scrH, _, _ := procGetSystemMetrics.Call(smCyScreen)
-	x := (int32(scrW) - winW) / 2
-	y := (int32(scrH) - winH) / 2
-	if x < 0 {
-		x = 0
+	fitWindow(hwnd, gBaseClientW)
+	var wr rect
+	procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&wr)))
+	winW := wr.R - wr.L
+	winH := wr.B - wr.T
+	wa := workArea()
+	x := wa.L + (wa.R-wa.L-winW)/2
+	y := wa.T + (wa.B-wa.T-winH)/2
+	if x < wa.L {
+		x = wa.L
 	}
-	if y < 0 {
-		y = 0
+	if y < wa.T {
+		y = wa.T
 	}
 	procSetWindowPos.Call(hwnd, 0, uintptr(x), uintptr(y), uintptr(winW), uintptr(winH), swpNoZOrder|swpNoActivate)
 

@@ -119,7 +119,7 @@ Windows-only graphical version (`gui/`, `windowsgui` subsystem, no console windo
 - **Parallel computation + progress**: MD5 / SHA256 / SHA512 by default (`-a` selects others); the window opens immediately showing 「计算中…」 and a percentage per algorithm, then refreshes when background hashing finishes
 - **Copy**: one row per algorithm with a Copy button on the right; 「复制全部」 at the bottom copies `algorithm: hash` lines; a brief 「已复制 XXX」 toast appears after copying
 - **Clipboard matching**: same parsing rules as the CLI (algorithm prefixes, bare hex, `sha256sum` lines, ...); matching rows are highlighted and tagged `✓ 与剪贴板一致`, with a summary at the bottom; algorithms found in the clipboard but not requested are computed automatically
-- **Appearance**: follows the system light / dark theme (via `AppsUseLightTheme`), Win11 rounded corners and title bar color (DWM), DPI aware, button hover highlight, <kbd>Esc</kbd> to close; long hashes wrap automatically
+- **Appearance**: follows the system light / dark theme (via `AppsUseLightTheme`), Win11 rounded corners and title bar color (DWM), DPI aware, button hover highlight, <kbd>Esc</kbd> to close; long hashes wrap automatically; with many algorithms or on a small screen the window height is capped to the work area and a vertical scrollbar appears
 - **Error display**: missing files or invalid arguments show an error window in the same style; read failures during hashing are shown on the affected algorithm row as `错误: …`
 
 Options are compatible with the CLI (unrecognized `-` flags are ignored, so the context menu can pass arguments directly):
