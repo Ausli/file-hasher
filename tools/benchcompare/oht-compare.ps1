@@ -300,11 +300,16 @@ $configs = @(
 
 $results = @()
 foreach ($cfg in $configs) {
-    # Warmup (not counted) so both tools read from a warm page cache; the warm
-    # timing also tells us the single-invocation window so short scenarios can
-    # be extended by repeating the command within each round.
-    $warmO = Invoke-OhtOnce $cfg.OhtAlgs $cfg.Path
-    $warmF = Invoke-FHOnce $cfg.FHArgs $cfg.MB
+    # Warm up twice (not counted): the first pass fills the page cache and lets
+    # antivirus/background scans settle, the second gives a stable window
+    # estimate so short scenarios can be extended by repeating the command
+    # within each round.
+    $warmO = $null
+    $warmF = $null
+    for ($w = 0; $w -lt 2; $w++) {
+        $warmO = Invoke-OhtOnce $cfg.OhtAlgs $cfg.Path
+        $warmF = Invoke-FHOnce $cfg.FHArgs $cfg.MB
+    }
     $window = [math]::Min($warmO.Sec, $warmF.Internal)
     $repeat = 1
     if ($window -gt 0 -and $window -lt 0.5) {
