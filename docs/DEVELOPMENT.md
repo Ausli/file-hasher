@@ -1,6 +1,6 @@
 # 开发与实现细节
 
-> **一句话总结**：在 amd64 上，翻译自 OpenSSL 4.1.1 的 AVX2 SHA-2 汇编比 Go 标准库快约 10–19%，与 OpenSSL 4.1.1 AVX2 基本持平（±1.5%）；带 SHA-NI 的 CPU 上 SHA-224/256 让位给 Go 标准库的硬件指令（1.5–2 GB/s）。
+> **一句话总结**：在 amd64 上，翻译自 OpenSSL 4.1.1 的 AVX2 SHA-2 汇编比 Go 标准库快约 10–19%，与 OpenSSL 4.1.1 AVX2 基本持平（约 ±2%）；带 SHA-NI 的 CPU 上 SHA-224/256 让位给 Go 标准库的硬件指令（1.5–2 GB/s）。
 
 面向想了解内部实现、跑测试或参与开发的读者；一般使用请看 [README](../README.md)，完整用法见 [USAGE.md](USAGE.md)。
 
@@ -17,11 +17,11 @@ i5-9300H（4 核，无 SHA-NI），32 MiB 内存数据，受频率/温度影响�
 | 算法 | 翻译版 AVX2 | Go 标准库 | OpenSSL 4.1.1（AVX2，仅作对照） | 备注 |
 |---|---|---|---|---|
 | SHA224 | ~460 MB/s | ~390 MB/s | ~450 MB/s | — |
-| SHA256 | ~440 MB/s | ~405 MB/s | ~447 MB/s | CI 配对实测与 OpenSSL 持平（Intel Xeon 上 ±0.5%） |
+| SHA256 | ~440 MB/s | ~405 MB/s | ~447 MB/s | 与 OpenSSL AVX2 同档（CI 配对见下表） |
 | SHA384 | ~650 MB/s | ~553 MB/s | ~653 MB/s | 与 SHA512 基本一致；比标准库快约 18–19%，与 OpenSSL 相差约 1.5% |
 | SHA512 | ~641 MB/s | ~539 MB/s | ~650 MB/s | 与 SHA384 基本一致；比标准库快约 18–19%，与 OpenSSL 相差约 1.5% |
 
-CI 配对实测（GitHub Actions Linux runner；同机 ABCCBA 正逆序配对，对比 OpenSSL 3.5.5 子进程；正值 = 本项目更快）：
+CI 配对实测（GitHub Actions Linux runner；同机 ABCCBA 正逆序配对，正值 = 本项目更快）。**2027-01 前的历史数据（当时 Ubuntu runner 自带 OpenSSL 3.5.5）**：
 
 | CPU | SHA-256 AVX2 | SHA-384 | SHA-512 | MD5（Go 标准库） |
 |---|---|---|---|---|
@@ -29,9 +29,11 @@ CI 配对实测（GitHub Actions Linux runner；同机 ABCCBA 正逆序配对，
 | AMD EPYC 7763（Zen 3） | +1.22% ~ +1.88% | +1.75% ~ +1.85% | +1.75% ~ +1.85% | −0.9% ~ −1.0% |
 | AMD EPYC 9V45 / 9V74（Zen 4） | +0.5% ~ +2.1% | +0.3% ~ +1.1% | +0.2% ~ +1.1% | −0.9% ~ −1.0% |
 
+2027-01 起 `bench-compare.yml` 改为从源码构建 `openssl_version` 指定版本（默认 4.1.1，与汇编上游一致）。EPYC 7763 对比 OpenSSL 4.1.1 实测：SHA-256 −0.4%、SHA-384 −1.8%、SHA-512 −1.8%、MD5 −1.0%（OpenSSL 4.1.1 的 SHA-384/512 比 3.5.5 快约 2 个百分点，结论以同版本对比为准，README 表格由该次 4.1.1 运行生成）。
+
 > **注**：
 > - CI 的 Linux runner 均带 SHA-NI，生产路径的 SHA-256 走 Go 标准库（约 1.36–2.02 GB/s）；表中 SHA-256 列仅作 AVX2 同组对照，实际主力仍走 AVX2 的主要是 SHA-384 / SHA-512。
-> - 整体应理解为**与 OpenSSL AVX2 同一档位**：Zen 3/4 上 +0.2% ~ +2.1% 来自原版内核上的布局微调（64B 窗口对齐、`disp8` 缩短指令、去死跳、`PCALIGN $32`），且 1% 左右也可能混有调用封装与跨进程测量的微小偏移。完整数据与单变量实验见 [OPTIMIZATION-STATUS.md](OPTIMIZATION-STATUS.md) §3.1。
+> - 整体应理解为**与 OpenSSL AVX2 同一档位**：历史 3.5.5 基线下 Zen 3/4 的 +0.2% ~ +2.1% 来自原版内核上的布局微调（64B 窗口对齐、`disp8` 缩短指令、去死跳、`PCALIGN $32`）且混有跨进程测量偏移；4.1.1 基线见上段。完整数据与单变量实验见 [OPTIMIZATION-STATUS.md](OPTIMIZATION-STATUS.md) §3.1。
 
 <details>
 <summary>实现细节：SHA-256 / SHA-512 AVX2 汇编翻译与 PCALIGN 对齐（点击展开）</summary>
@@ -39,7 +41,7 @@ CI 配对实测（GitHub Actions Linux runner；同机 ABCCBA 正逆序配对，
 <br>
 
 - SHA-256 压缩函数（`internal/hashing/sha256_openssl_avx2_amd64.s`）逐指令翻译自 OpenSSL 4.1.1 的 `sha256_block_data_order_avx2`（tag `openssl-4.1.1`，`crypto/sha/asm/sha512-x86_64.pl` 以 `linux64` flavour 生成；生成命令与原始汇编 SHA-256 见 `NOTICE`，Apache-2.0）：BMI2 `RORX` 循环移位、BMI1 `ANDN` 算 Ch、`LEA` 三操作数加法、Σ0(a) 跨轮流水；消息调度一次处理两个连续块（YMM 高低 128 位各一块），与第一块轮函数交错发射；热循环 16 轮为一轮，适配 uop cache
-- SHA-512 压缩函数（`internal/hashing/sha512_openssl_avx2_amd64.s`）逐指令翻译自 OpenSSL 4.1.1 的 `sha512_block_data_order_avx2`（同一个生成脚本；生成命令与原始汇编 SHA-256 见 `NOTICE`）：80 轮 64 位轮函数 + AVX2 消息调度（YMM 同时算相邻两个 128 字节块），同样用 BMI2 `RORXQ` / BMI1 `ANDNQ` / `LEAQ` 三操作数加法；固定 Go 栈帧配合动态 64 字节对齐的虚拟窗口指针与 +256 偏置，循环结构保持 OpenSSL 原样；SHA384 复用同一压缩函数（不同 IV、截断输出）。SHA384/SHA512 实测性能基本一致，均比标准库 AVX2 快约 18–19%，与 OpenSSL AVX2 相差约 1.5%（主要是代码对齐/Go 调用开销；曾实验过热循环入口 `PCALIGN` 对齐，在 Intel 本机反而略慢且历史数据显示 AMD 上方向相反，故未整体采用；P3 仅在会跨 32 字节边界的循环头 / 条件跳转前加 `PCALIGN $32` 做 JCC Erratum 收尾，本机 ABCCBA 无回退，见 OPTIMIZATION-STATUS.md §5.3）。CI 配对实测（OpenSSL 3.5.5）：Intel Xeon 8573C/6975P-C 基本持平（约 ±1%）；AMD EPYC 7763（Zen 3）与 9V45/9V74（Zen 4）上 SHA-256/384/512 实测约 +0.2% ~ +2.1%（同一档位，口径说明见上表注释）；MD5（Go 标准库）落后约 0.5–1.8%。完整实验记录、基准数据与待办见 [OPTIMIZATION-STATUS.md](OPTIMIZATION-STATUS.md)
+- SHA-512 压缩函数（`internal/hashing/sha512_openssl_avx2_amd64.s`）逐指令翻译自 OpenSSL 4.1.1 的 `sha512_block_data_order_avx2`（同一个生成脚本；生成命令与原始汇编 SHA-256 见 `NOTICE`）：80 轮 64 位轮函数 + AVX2 消息调度（YMM 同时算相邻两个 128 字节块），同样用 BMI2 `RORXQ` / BMI1 `ANDNQ` / `LEAQ` 三操作数加法；固定 Go 栈帧配合动态 64 字节对齐的虚拟窗口指针与 +256 偏置，循环结构保持 OpenSSL 原样；SHA384 复用同一压缩函数（不同 IV、截断输出）。SHA384/SHA512 实测性能基本一致，均比标准库 AVX2 快约 18–19%，与 OpenSSL AVX2 相差约 1.5%（主要是代码对齐/Go 调用开销；曾实验过热循环入口 `PCALIGN` 对齐，在 Intel 本机反而略慢且历史数据显示 AMD 上方向相反，故未整体采用；P3 仅在会跨 32 字节边界的循环头 / 条件跳转前加 `PCALIGN $32` 做 JCC Erratum 收尾，本机 ABCCBA 无回退，见 OPTIMIZATION-STATUS.md §5.3）。CI 配对实测：OpenSSL 4.1.1（EPYC 7763）下 SHA-256 −0.4%、SHA-384 −1.8%、SHA-512 −1.8%、MD5 −1.0%；历史 OpenSSL 3.5.5 数据（Intel Xeon 约 ±1%；Zen 3/4 +0.2% ~ +2.1%；MD5 −0.5% ~ −1.8%）仅作归档参考。完整实验记录、基准数据与待办见 [OPTIMIZATION-STATUS.md](OPTIMIZATION-STATUS.md)
 
 </details>
 

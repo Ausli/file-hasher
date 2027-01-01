@@ -10,7 +10,7 @@
 - **汇编层定案（保留 LEA）**：保留补丁 A（SHA-256 动态 64B 栈窗口对齐）、`SI +128 / +256` 偏置、死代码清理与 OpenSSL 原版 `LEAL/LEAQ` 轮函数加法；**放弃 `ADDL/ADDQ` 改写**。
   - 单变量实验（EPYC 7763，Zen 3）：`ADD` 版相对 OpenSSL 为 SHA-256 −2.55% / SHA-512 −4.14% / SHA-384 −3.80%；回退 `LEA` 后翻转为 **+1.22% / +1.75% / +1.75%**。
   - Zen 4、Xeon 上 `LEA` 与 `ADD` 基本持平或略好，无回退。
-- **MD5 不改汇编**：Go 1.27 `crypto/md5` 相对 OpenSSL 3.5.5 稳定落后约 0.5–1.8%（多为 ~1%），同一档。
+- **MD5 不改汇编**：Go 1.27 `crypto/md5` 相对 OpenSSL 稳定落后约 0.5–1.8%（多为 ~1%，4.1.1 下 −1.0%），同一档。
 - **端到端第一波已落地**：
   - `compute.go` 接收 `fileSize` 并裁剪读缓冲池（小文件不再白分配/清零 16 MB）；
   - `app.go` 剪贴板读取/解析与哈希计算并发，剪贴板含未预置算法时再补算；
@@ -55,13 +55,15 @@
 
 ## 3. 实测数据摘要（CI 与本地）
 
-### 3.1 配对基准（CI；OpenSSL 3.5.5；LEA 最终版）
+### 3.1 配对基准（CI；OpenSSL 3.5.5 历史数据；LEA 最终版）
 
 | CPU | SHA-256 AVX2 / OpenSSL | SHA-384 / OpenSSL | SHA-512 / OpenSSL | MD5 Go / OpenSSL |
 |---|---|---|---|---|
 | EPYC 7763（Zen 3） | +1.22% ~ +1.88% | +1.75% ~ +1.85% | +1.75% ~ +1.85% | −0.9% ~ −1.0% |
 | EPYC 9V45 / 9V74（Zen 4） | +0.5% ~ +2.1% | +0.3% ~ +1.1% | +0.2% ~ +1.1% | −0.9% ~ −1.0% |
 | Xeon 8573C / 6975P-C | 约 ±1%（多数持平） | 约 ±1% | 约 ±1%（−0.8% ~ +0.1%） | −0.5% ~ −1.8% |
+
+> 2027-01 起 `bench-compare.yml` 改为从源码构建 OpenSSL `openssl_version`（默认 4.1.1）；EPYC 7763 对比 4.1.1 复测：SHA-256 −0.4%、SHA-384 −1.8%、SHA-512 −1.8%、MD5 −1.0%。上表为切版前的 3.5.5 历史数据。
 
 补充：所有 CI Linux runner 的 SHA-NI 均为 true，真实生产路径的 SHA-256 会走 Go 标准库（约 1.36–2.02 GB/s）；`ossl-asm` 列是直接测 AVX2 压缩函数的对照值。
 
@@ -92,7 +94,7 @@
    - 既存入口布局（未处理）：Go 自动插入的栈增长检查 `cmp+jbe` 在 Windows 产物 `[22,32)`（结束于 32B 边界，按 Go 的 `>=` 口径贴线）；Linux 入口手写 `ANDQ $-64; JZ` 融合对 `[30,40)` 跨界。
 2. **CI runner 不是 4 物理核**：lscpu 显示 `CPU(s)=4, Thread(s) per core=2, Core(s) per socket=2`；解读 `default3` 吞吐时务必按 2 物理核 + SMT 考虑。
 3. **冷文件基准噪声**：`posix_fadvise(DONTNEED)` 在 CI 上冷热波动大（偶现 default3 cold 高于 single cold），5x 迭代偏少；后续可增加迭代或单独测量。
-4. **OpenSSL 版本差异**：CI Ubuntu 为 OpenSSL 3.5.5，本地 4.1.1；跨版本只看同 job `PAIR` 比值。
+4. **OpenSSL 版本差异**：早期 CI Ubuntu 用自带 OpenSSL 3.5.5，本地为 4.1.1；2027-01 起 `bench-compare.yml` 改为从源码构建 `openssl_version`（默认 4.1.1，与本地一致）。3.1 表格为 3.5.5 历史数据；不同版本绝对值不可混用，跨次比较只看同 job `PAIR` 比值。
 5. **分支历史包含实验性 ADD 提交与回退提交**（`1c981ab`/`e9f297e` → `097fe73`）；合并 `main` 前可考虑 squash/reorder 成干净提交，或保留历史并在 merge commit 说明。
 6. `docs/DEVELOPMENT.md` 的表格仍是 i5-9300H + OpenSSL 4.1.1 基线；已在性能表补 CI 多 CPU 实测表（Zen 3/4、Xeon）并链接本文档。
 
