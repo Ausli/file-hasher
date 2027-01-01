@@ -92,7 +92,7 @@ file-hasher.exe -uninstall-menu           # 卸载
 | 小文件 256 MiB · 三算法 `-g` | 867 MB/s | 692 MB/s | 80% | 623 MB/s | 72% | 111% |
 | 小文件 256 MiB · 三算法 `-c` | 867 MB/s | 569 MB/s | 66% | 601 MB/s | 69% | 95% |
 
-<sub>测量于 2027-01-01；核心哈希：i5-9300H，8 线程，Windows，无 SHA-NI，go1.27.5，OpenSSL 4.1.1；Windows 端到端：i5-9300H，8 线程，Windows，go1.27.5，OpenHashTab 2a44515。比值为同机配对/交替测量中位数，与硬件无关；绝对值仅供参考。完整数据见 [开发与实现细节](docs/DEVELOPMENT.md#性能)。</sub><br>
+<sub>测量于 2027-01-01；测量环境：i5-9300H，8 线程，Windows，go1.27.5；核心哈希：无 SHA-NI，OpenSSL 4.1.1；Windows 端到端：OpenHashTab 2a44515。比值为同机配对/交替测量中位数，与硬件无关；绝对值仅供参考。完整数据见 [开发与实现细节](docs/DEVELOPMENT.md#性能)。</sub><br>
 <sub>理论上界：同机同实现纯内存哈希上限（单文件取最慢单算法单核吞吐，多文件取 8 线程纯内存吞吐；忽略 I/O、系统调用、调度、清单输出与进程启动）。</sub>
 <!-- bench:end -->
 

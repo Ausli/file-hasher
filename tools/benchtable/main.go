@@ -461,10 +461,6 @@ func runRender(args []string) error {
 // RenderBlock 渲染单个语言的 README 表格块（不含标记行）。
 func RenderBlock(r *Report, lang string) string {
 	zh := lang == "zh"
-	sep := "，"
-	if !zh {
-		sep = ", "
-	}
 	var b strings.Builder
 
 	if r.OpenSSL != nil && len(r.OpenSSL.Rows) > 0 {
@@ -545,14 +541,9 @@ func RenderBlock(r *Report, lang string) string {
 		b.WriteString("\n")
 	}
 
-	// 脚注：两个分段各自的环境可能不同（CI 上分别在 Linux / Windows runner 测得）。
-	var foot strings.Builder
-	if zh {
-		foot.WriteString("测量于 " + r.Date + "；核心哈希：" + envParts(r.OpenSSL, true, zh, sep) + "；Windows 端到端：" + envParts(r.OpenHashTab, false, zh, sep) + "。比值为同机配对/交替测量中位数，与硬件无关；绝对值仅供参考。完整数据见 [开发与实现细节](docs/DEVELOPMENT.md#性能)。")
-	} else {
-		foot.WriteString("Measured on " + r.Date + "; core hashing: " + envParts(r.OpenSSL, true, zh, sep) + "; Windows end-to-end: " + envParts(r.OpenHashTab, false, zh, sep) + ". Ratios are same-machine paired/interleaved medians and are hardware-independent; absolute throughput is for reference only. Full data in [DEVELOPMENT.md](docs/DEVELOPMENT.md#性能).")
-	}
-	b.WriteString("<sub>" + foot.String() + "</sub>")
+	// 脚注：两个分段的环境可能不同（CI 上分别在 Linux / Windows runner 测得）；
+	// 同机测量时公共环境只写一次，避免重复。
+	b.WriteString("<sub>" + measurementNote(r, zh) + "</sub>")
 	if hasUpperBound(r.OpenHashTab) {
 		threads := 0
 		if r.OpenHashTab != nil && r.OpenHashTab.UpperBound != nil {
@@ -589,6 +580,79 @@ func hasUpperBound(peer *PeerReport) bool {
 	return false
 }
 
+func measurementNote(r *Report, zh bool) string {
+	sep := "，"
+	if !zh {
+		sep = ", "
+	}
+	ssl := r.OpenSSL
+	oht := r.OpenHashTab
+	sameHost := ssl != nil && oht != nil &&
+		ssl.Environment.CPU != "" && ssl.Environment.CPU == oht.Environment.CPU &&
+		ssl.Environment.LogicalCPUs > 0 && ssl.Environment.LogicalCPUs == oht.Environment.LogicalCPUs &&
+		ssl.Environment.OS != "" && ssl.Environment.OS == oht.Environment.OS
+	if sameHost {
+		env := ssl.Environment
+		common := []string{env.CPU}
+		if zh {
+			common = append(common, fmt.Sprintf("%d 线程", env.LogicalCPUs))
+		} else {
+			common = append(common, fmt.Sprintf("%d threads", env.LogicalCPUs))
+		}
+		common = append(common, env.OS)
+		sameGo := env.Go != "" && env.Go == oht.Environment.Go
+		if sameGo {
+			common = append(common, env.Go)
+		}
+		var sslOnly, ohtOnly []string
+		if !sameGo && env.Go != "" {
+			sslOnly = append(sslOnly, env.Go)
+		}
+		if !sameGo && oht.Environment.Go != "" {
+			ohtOnly = append(ohtOnly, oht.Environment.Go)
+		}
+		if note := shaNote(env, zh); note != "" {
+			sslOnly = append(sslOnly, note)
+		}
+		if env.OpenSSL != "" {
+			sslOnly = append(sslOnly, "OpenSSL "+env.OpenSSL)
+		}
+		if oht.Environment.OpenHashTab != "" {
+			ohtOnly = append(ohtOnly, "OpenHashTab "+oht.Environment.OpenHashTab)
+		}
+		if zh {
+			return "测量于 " + r.Date + "；测量环境：" + strings.Join(common, sep) +
+				"；核心哈希：" + strings.Join(sslOnly, sep) +
+				"；Windows 端到端：" + strings.Join(ohtOnly, sep) +
+				"。比值为同机配对/交替测量中位数，与硬件无关；绝对值仅供参考。完整数据见 [开发与实现细节](docs/DEVELOPMENT.md#性能)。"
+		}
+		return "Measured on " + r.Date + "; environment: " + strings.Join(common, sep) +
+			"; core hashing: " + strings.Join(sslOnly, sep) +
+			"; Windows end-to-end: " + strings.Join(ohtOnly, sep) +
+			". Ratios are same-machine paired/interleaved medians and are hardware-independent; absolute throughput is for reference only. Full data in [DEVELOPMENT.md](docs/DEVELOPMENT.md#性能)."
+	}
+	if zh {
+		return "测量于 " + r.Date + "；核心哈希：" + envParts(ssl, true, zh, sep) + "；Windows 端到端：" + envParts(oht, false, zh, sep) + "。比值为同机配对/交替测量中位数，与硬件无关；绝对值仅供参考。完整数据见 [开发与实现细节](docs/DEVELOPMENT.md#性能)。"
+	}
+	return "Measured on " + r.Date + "; core hashing: " + envParts(ssl, true, zh, sep) + "; Windows end-to-end: " + envParts(oht, false, zh, sep) + ". Ratios are same-machine paired/interleaved medians and are hardware-independent; absolute throughput is for reference only. Full data in [DEVELOPMENT.md](docs/DEVELOPMENT.md#性能)."
+}
+
+func shaNote(env Environment, zh bool) string {
+	if env.SHANI == nil {
+		return ""
+	}
+	switch {
+	case *env.SHANI && zh:
+		return "支持 SHA-NI（对比强制走 AVX2）"
+	case *env.SHANI:
+		return "SHA-NI present (AVX2 path compared)"
+	case zh:
+		return "无 SHA-NI"
+	default:
+		return "no SHA-NI"
+	}
+}
+
 func envParts(peer *PeerReport, withSHA bool, zh bool, sep string) string {
 	if peer == nil {
 		return ""
@@ -608,16 +672,9 @@ func envParts(peer *PeerReport, withSHA bool, zh bool, sep string) string {
 	if env.OS != "" {
 		parts = append(parts, env.OS)
 	}
-	if withSHA && env.SHANI != nil {
-		switch {
-		case *env.SHANI && zh:
-			parts = append(parts, "支持 SHA-NI（对比强制走 AVX2）")
-		case *env.SHANI:
-			parts = append(parts, "SHA-NI present (AVX2 path compared)")
-		case zh:
-			parts = append(parts, "无 SHA-NI")
-		default:
-			parts = append(parts, "no SHA-NI")
+	if withSHA {
+		if note := shaNote(env, zh); note != "" {
+			parts = append(parts, note)
 		}
 	}
 	if env.Go != "" {

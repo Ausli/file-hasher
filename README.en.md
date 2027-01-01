@@ -92,7 +92,7 @@ Same-machine paired / interleaved medians; relative throughput (>100% means fast
 | Small files 256 MiB · triple `-g` | 867 MB/s | 692 MB/s | 80% | 623 MB/s | 72% | 111% |
 | Small files 256 MiB · triple `-c` | 867 MB/s | 569 MB/s | 66% | 601 MB/s | 69% | 95% |
 
-<sub>Measured on 2027-01-01; core hashing: i5-9300H, 8 threads, Windows, no SHA-NI, go1.27.5, OpenSSL 4.1.1; Windows end-to-end: i5-9300H, 8 threads, Windows, go1.27.5, OpenHashTab 2a44515. Ratios are same-machine paired/interleaved medians and are hardware-independent; absolute throughput is for reference only. Full data in [DEVELOPMENT.md](docs/DEVELOPMENT.md#性能).</sub><br>
+<sub>Measured on 2027-01-01; environment: i5-9300H, 8 threads, Windows, go1.27.5; core hashing: no SHA-NI, OpenSSL 4.1.1; Windows end-to-end: OpenHashTab 2a44515. Ratios are same-machine paired/interleaved medians and are hardware-independent; absolute throughput is for reference only. Full data in [DEVELOPMENT.md](docs/DEVELOPMENT.md#性能).</sub><br>
 <sub>Upper bound: same-machine pure-memory hashing limit with the same implementation (slowest single-core algorithm for single-file, 8-thread pure-memory throughput for multi-file; ignoring I/O, syscalls, scheduling, manifest output and process startup).</sub>
 <!-- bench:end -->
 

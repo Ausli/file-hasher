@@ -131,6 +131,50 @@ func TestRenderBlock(t *testing.T) {
 	}
 }
 
+func TestMeasurementNoteSharedHost(t *testing.T) {
+	shaNI := false
+	report := &Report{
+		Date: "2027-01-01",
+		OpenSSL: &PeerReport{Environment: Environment{
+			CPU: "i5-9300H", LogicalCPUs: 8, SHANI: &shaNI, OS: "Windows", Go: "go1.27.5", OpenSSL: "4.1.1",
+		}},
+		OpenHashTab: &PeerReport{Environment: Environment{
+			CPU: "i5-9300H", LogicalCPUs: 8, OS: "Windows", Go: "go1.27.5", OpenHashTab: "2a44515",
+		}},
+	}
+	zh := measurementNote(report, true)
+	if strings.Count(zh, "i5-9300H") != 1 || strings.Count(zh, "8 线程") != 1 {
+		t.Errorf("shared host fields should appear once:\n%s", zh)
+	}
+	if !strings.Contains(zh, "测量环境：i5-9300H，8 线程，Windows，go1.27.5；核心哈希：无 SHA-NI，OpenSSL 4.1.1；Windows 端到端：OpenHashTab 2a44515") {
+		t.Errorf("unexpected zh footnote:\n%s", zh)
+	}
+	en := measurementNote(report, false)
+	if strings.Count(en, "i5-9300H") != 1 || strings.Count(en, "8 threads") != 1 {
+		t.Errorf("shared host fields should appear once (en):\n%s", en)
+	}
+}
+
+func TestMeasurementNoteDifferentHosts(t *testing.T) {
+	shaNI := true
+	report := &Report{
+		Date: "2027-01-01",
+		OpenSSL: &PeerReport{Environment: Environment{
+			CPU: "EPYC-Linux", LogicalCPUs: 4, SHANI: &shaNI, OS: "Linux (ubuntu-latest)", Go: "go1.27.5", OpenSSL: "3.5.5",
+		}},
+		OpenHashTab: &PeerReport{Environment: Environment{
+			CPU: "Xeon-Windows", LogicalCPUs: 4, OS: "Windows (windows-latest)", Go: "go1.27.5", OpenHashTab: "2a44515",
+		}},
+	}
+	zh := measurementNote(report, true)
+	if !strings.Contains(zh, "核心哈希：EPYC-Linux，4 线程，Linux (ubuntu-latest)，支持 SHA-NI（对比强制走 AVX2），go1.27.5，OpenSSL 3.5.5") {
+		t.Errorf("expected full core-hashing environment:\n%s", zh)
+	}
+	if !strings.Contains(zh, "Windows 端到端：Xeon-Windows，4 线程，Windows (windows-latest)，go1.27.5，OpenHashTab 2a44515") {
+		t.Errorf("expected full end-to-end environment:\n%s", zh)
+	}
+}
+
 func TestUpperForRow(t *testing.T) {
 	ub := UpperBound{SingleMD5: 700, SingleSHA256: 400, SingleSHA512: 600, Threads: 8, ParallelSHA256: 1600, ParallelTriple: 800}
 	cases := map[string]float64{
