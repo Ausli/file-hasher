@@ -135,6 +135,7 @@ function Ensure-List([string]$ListPath, [string]$Dir) {
 # ---------- environment ----------
 $cpu = ''
 try { $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name } catch { }
+if ($cpu) { $cpu = $cpu.Trim() }
 if (-not $cpu) { $cpu = $env:PROCESSOR_IDENTIFIER }
 if (-not $GoVersion) {
     try {
