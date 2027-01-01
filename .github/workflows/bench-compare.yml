@@ -1,0 +1,246 @@
+name: Bench Compare
+
+# 版本性能对比（手动触发，每个小版本发布后跑一次）：
+# - openssl job（Linux）：同机 ABCCBA 配对对比 OpenSSL，复用 internal/hashing 的 benchsha256 测试；
+#   OPENSSL_ia32cap 强制 OpenSSL 走 AVX2，与自研 AVX2 汇编同路径。
+# - openhashtab job（Windows）：同机交替对比 OpenHashTab HashEngineBenchmark（归档在 compare-baselines 分支）。
+# - report job：合并为 JSON 与 README 表格片段，写入 bench-results 分支 release-<version>/，并上传 artifact。
+# README 只展示同机比值（硬件无关）：把 benchmark.json 保存为 docs/benchmarks/<version>.json 后，
+# 运行 go run ./tools/benchtable render -in docs/benchmarks/<version>.json -write 更新中英文 README。
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '发布版本号（如 v1.5.0），用于报告文件名与 bench-results 目录'
+        required: true
+        type: string
+      rounds:
+        description: 'OpenHashTab 交替测量轮数'
+        required: false
+        default: '5'
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bench-compare-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ---------- 核心哈希：同机 ABCCBA 配对对比 OpenSSL（Linux） ----------
+  openssl:
+    name: OpenSSL paired (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      # 若 CPU 有 SHA-NI，让 OpenSSL 走 AVX2 路径（清 CPUID.7:EBX 的 SHA 位 bit29），
+      # 与自研 AVX2 汇编对比同一条指令路径。
+      OPENSSL_ia32cap: ":~0x20000000"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: |
+            go.mod
+            go.sum
+
+      - name: Fetch & build openssl_bench (compare-baselines)
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin compare-baselines
+          git show FETCH_HEAD:bench/openssl_bench.c > openssl_bench.c
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libssl-dev >/dev/null
+          gcc -O2 -o openssl_bench openssl_bench.c -lcrypto
+
+      - name: Capture environment
+        id: env
+        run: |
+          set -euo pipefail
+          CPU=$(lscpu | awk -F: '/^Model name/ {gsub(/^[ \t]+|[ \t]+$/, "", $2); print $2; exit}')
+          {
+            echo "cpu=$CPU"
+            echo "cpus=$(nproc)"
+            echo "openssl=$(openssl version | awk '{print $2}')"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Run paired benchmark
+        run: |
+          set -o pipefail
+          CPU=$(($(nproc) - 1))
+          BENCH_OPENSSL_BIN="$PWD/openssl_bench" taskset -c "$CPU" \
+            go test -tags benchsha256 -run 'TestBench(SHA256|SHA384|SHA512|MD5)$' -v -count=1 ./internal/hashing \
+            2>&1 | tee openssl-raw.txt
+
+      - name: Parse OpenSSL result
+        env:
+          CPU: ${{ steps.env.outputs.cpu }}
+          CPUS: ${{ steps.env.outputs.cpus }}
+          OSSL: ${{ steps.env.outputs.openssl }}
+        run: |
+          set -euo pipefail
+          go run ./tools/benchtable parse-openssl -raw openssl-raw.txt \
+            -cpu "$CPU" -cpus "$CPUS" -os "Linux (ubuntu-latest)" -openssl "$OSSL" \
+            -out openssl.json
+
+      - name: Upload OpenSSL result
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-openssl
+          path: |
+            openssl.json
+            openssl-raw.txt
+          if-no-files-found: error
+
+  # ---------- Windows 端到端：同机交替对比 OpenHashTab ----------
+  openhashtab:
+    name: OpenHashTab (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: |
+            go.mod
+            go.sum
+
+      - name: Build file-hasher.exe
+        shell: bash
+        run: |
+          set -euo pipefail
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o file-hasher.exe .
+
+      - name: Fetch HashEngineBenchmark.exe (compare-baselines)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin compare-baselines
+          mkdir -p bench-assets
+          git cat-file blob FETCH_HEAD:bench/oht-cmp/bin/HashEngineBenchmark.exe > bench-assets/HashEngineBenchmark.exe
+          test -s bench-assets/HashEngineBenchmark.exe
+
+      - name: Run OpenHashTab comparison
+        shell: pwsh
+        env:
+          ROUNDS: ${{ inputs.rounds }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $goLine = (& go version) -join ' '
+          $go = if ($goLine -match 'go\d+\.\d+(?:\.\d+)?') { $Matches[0] } else { '' }
+          & ./tools/benchcompare/oht-compare.ps1 `
+            -BenchExe "$pwd/bench-assets/HashEngineBenchmark.exe" `
+            -FileHasherExe "$pwd/file-hasher.exe" `
+            -WorkDir (Join-Path $env:RUNNER_TEMP 'fh-bench-compare') `
+            -Rounds $env:ROUNDS `
+            -JsonOut "$pwd/oht.json" `
+            -LogOut "$pwd/oht-raw.txt" `
+            -OsLabel 'Windows (windows-latest)' `
+            -GoVersion $go
+
+      - name: Upload OpenHashTab result
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-openhashtab
+          path: |
+            oht.json
+            oht-raw.txt
+          if-no-files-found: error
+
+  # ---------- 合并报告、生成 README 片段并归档 ----------
+  report:
+    name: Merge & publish report
+    needs: [openssl, openhashtab]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: |
+            go.mod
+            go.sum
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: bench-openssl
+          path: report
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: bench-openhashtab
+          path: report
+
+      - name: Validate version input
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "invalid version: $VERSION (expected e.g. v1.5.0)" >&2
+            exit 1
+          fi
+
+      - name: Merge & render
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          go run ./tools/benchtable merge \
+            -version "$VERSION" -date "$(date -u +%F)" \
+            -openssl report/openssl.json -openhashtab report/oht.json \
+            -out report/benchmark.json
+          go run ./tools/benchtable render -in report/benchmark.json \
+            -zh-out report/readme-zh.md -en-out report/readme-en.md
+
+      - name: Upload report artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-report-${{ inputs.version }}
+          path: report/
+          if-no-files-found: error
+
+      - name: Publish result to bench-results
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          RESULT="$PWD/report"
+          mkdir -p publish
+          cd publish
+          git init -q
+          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3 4 5; do
+            if git fetch -q --depth=1 origin bench-results 2>/dev/null; then
+              git checkout -q -B bench-results FETCH_HEAD
+            else
+              git checkout -q --orphan bench-results 2>/dev/null || git checkout -q -B bench-results
+              git rm -rfq --cached . 2>/dev/null || true
+            fi
+            dir="release-$VERSION"
+            mkdir -p "$dir"
+            cp "$RESULT/benchmark.json" "$RESULT/readme-zh.md" "$RESULT/readme-en.md" \
+               "$RESULT/openssl-raw.txt" "$RESULT/oht-raw.txt" "$dir/"
+            git add "$dir"
+            git diff --cached --quiet || git commit -q -m "bench(release): $VERSION"
+            if git push -q origin "HEAD:refs/heads/bench-results"; then
+              exit 0
+            fi
+            echo "push to bench-results rejected (attempt ${attempt}), retrying..." >&2
+            sleep "$attempt"
+          done
+          echo "failed to publish result after retries" >&2
+          exit 1

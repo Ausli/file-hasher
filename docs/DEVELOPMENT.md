@@ -109,9 +109,10 @@ file-hasher/
 │   ├── benchutil/            基准辅助（随机文件生成、页缓存驱逐；benchsha256 基准共用）
 │   └── platform/             终端/控制台、等待按键、剪贴板读写、Windows 右键菜单（不依赖其它内部包）
 ├── gui/                      Windows 图形界面壳（Win32 GDI 自绘，windowsgui 子系统；只负责窗口/绘制/交互/复制，不做计算；非 Windows 为空 main）
-├── docs/                     文档与 README 界面截图（USAGE.md、USAGE.en.md、DEVELOPMENT.md、gui.png、gui-dark.png）
+├── docs/                     文档与 README 界面截图（USAGE.md、USAGE.en.md、DEVELOPMENT.md、benchmarks/、gui.png、gui-dark.png）
+│   └── benchmarks/           各版本 README 性能表数据（v1.5.0.json 等，由 tools/benchtable 渲染）
 ├── README.md / README.en.md  项目主页（中 / 英文，链接到 USAGE / DEVELOPMENT）
-└── tools/genbench/           基准变体汇编生成器（go run ./tools/genbench）
+└── tools/                    genbench/ 基准变体汇编生成器；benchtable/ 报告解析与 README 表格渲染；benchcompare/ OpenHashTab 对比脚本
 ```
 
 依赖方向：main / gui（仅 Windows）→ internal/*；
@@ -182,6 +183,11 @@ go test -tags benchsha256 -run '^$' -bench '^BenchmarkComputeHashes$' -benchtime
 # CLI 端到端基准（10 KB / 1 MB / 256 MiB 热/冷；BENCH_CLI_BIN 可指定旧版二进制做前后对比；
 # 冷文件驱逐页缓存仅 linux/amd64 支持）
 go test -tags benchsha256 -run '^$' -bench '^BenchmarkCLI$' -benchtime=10x -v .
+
+# 版本性能对比报告（手动 workflow_dispatch：Linux 对比 OpenSSL、Windows 对比 OpenHashTab；
+# 结果写入 bench-results 分支 release-<version>/ 并上传 bench-report-<version> artifact）
+# 更新 README 性能表：把 benchmark.json 保存为 docs/benchmarks/<version>.json 后执行
+go run ./tools/benchtable render -in docs/benchmarks/v1.5.0.json -write
 ```
 
 </details>
@@ -212,6 +218,13 @@ go test -tags benchsha256 -run '^$' -bench '^BenchmarkCLI$' -benchtime=10x -v .
 - `build-windows` 构建 Windows 产物后，`prerelease-windows` 先发布 **pre-release**（仅含 Windows 版本），即使其余平台构建排队 / 失败也能先拿到可用版本
 - `release` 通过 `needs` 等待 `prerelease-windows` 结束，两个 job 串行执行，不会并发创建/删除同一个 GitHub Release（避免 `tag_name already exists` 竞态）；`prerelease-windows` 检测到正式 Release 已存在时直接跳过，绝不用预发布覆盖正式版；`release` 的条件只要求 `build-windows` 与 `build` 成功（预发布失败不阻塞正式版）
 - 全部 5 个平台产物构建全部通过后（测试含 race / purego / GOAMD64 / QEMU / fuzz 在推 `main` / PR 时运行），`release` 自动打包（Windows `.zip`，Linux / macOS `.tar.gz`，均附 README / README.en.md / LICENSE / NOTICE / APACHE-LICENSE-2.0.txt）、生成 `SHA256SUMS`，并用完整正式版**覆盖**之前的 pre-release
+
+**版本性能对比（`bench-compare.yml`，手动触发）**
+
+- `openssl` job：`ubuntu-latest` 上同机 ABCCBA 配对对比 OpenSSL（`OPENSSL_ia32cap=":~0x20000000"` 强制 OpenSSL 走 AVX2，与自研 AVX2 汇编同路径），由 `tools/benchtable parse-openssl` 解析为 JSON
+- `openhashtab` job：`windows-latest` 上运行 `tools/benchcompare/oht-compare.ps1`，同机交替对比归档在 `compare-baselines` 分支的 `HashEngineBenchmark.exe`（测试数据自动生成/复用）
+- `report` job：`tools/benchtable merge` 合并报告、`render` 生成中英文 README 片段，写入 `bench-results` 分支 `release-<version>/`（JSON、README 片段与原始日志）并上传 artifact
+- README 性能表由 `docs/benchmarks/<version>.json` 生成（`README.md` / `README.en.md` 的 `<!-- bench:start -->` / `<!-- bench:end -->` 区块）：把报告 `benchmark.json` 保存为 `docs/benchmarks/<version>.json` 后运行 `go run ./tools/benchtable render -in docs/benchmarks/<version>.json -write`。表中只展示同机比值（与硬件无关），绝对值仅供参考
 
 ## 许可证与第三方代码
 
