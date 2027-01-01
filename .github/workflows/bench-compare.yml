@@ -1,7 +1,8 @@
 name: Bench Compare
 
 # 版本性能对比（手动触发，每个小版本发布后跑一次）：
-# - openssl job（Linux）：同机 ABCCBA 配对对比 OpenSSL，复用 internal/hashing 的 benchsha256 测试；
+# - openssl job（Linux）：从源码构建指定版本 OpenSSL（输入 openssl_version，默认 4.1.1，与自研汇编的上游一致），
+#   同机 ABCCBA 配对对比，复用 internal/hashing 的 benchsha256 测试；
 #   OPENSSL_ia32cap 强制 OpenSSL 走 AVX2，与自研 AVX2 汇编同路径。
 # - openhashtab job（Windows）：同机交替对比 OpenHashTab HashEngineBenchmark（归档在 compare-baselines 分支），
 #   并用 tools/benchcompare/upperbound 测同机纯内存哈希理论上界。
@@ -24,6 +25,11 @@ on:
         required: false
         default: '9'
         type: string
+      openssl_version:
+        description: 'OpenSSL 对比版本（从源码构建，默认 4.1.1）'
+        required: false
+        default: '4.1.1'
+        type: string
 
 permissions:
   contents: write
@@ -42,6 +48,7 @@ jobs:
       # 若 CPU 有 SHA-NI，让 OpenSSL 走 AVX2 路径（清 CPUID.7:EBX 的 SHA 位 bit29），
       # 与自研 AVX2 汇编对比同一条指令路径。
       OPENSSL_ia32cap: ":~0x20000000"
+      OPENSSL_VERSION: ${{ inputs.openssl_version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -53,14 +60,27 @@ jobs:
             go.mod
             go.sum
 
+      - name: Build OpenSSL ${{ inputs.openssl_version }} from source
+        run: |
+          set -euo pipefail
+          src="openssl-${OPENSSL_VERSION}"
+          curl -fsSL -o "${src}.tar.gz" \
+            "https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_VERSION}/${src}.tar.gz"
+          tar -xzf "${src}.tar.gz"
+          cd "${src}"
+          ./Configure --prefix="$RUNNER_TEMP/openssl" no-shared no-tests no-docs
+          make -j"$(nproc)"
+          make install_sw
+
       - name: Fetch & build openssl_bench (compare-baselines)
         run: |
           set -euo pipefail
           git fetch --depth=1 origin compare-baselines
           git show FETCH_HEAD:bench/openssl_bench.c > openssl_bench.c
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libssl-dev >/dev/null
-          gcc -O2 -o openssl_bench openssl_bench.c -lcrypto
+          libcrypto=$(find "$RUNNER_TEMP/openssl" -name libcrypto.a -print -quit)
+          test -n "$libcrypto"
+          gcc -O2 -I"$RUNNER_TEMP/openssl/include" -o openssl_bench openssl_bench.c \
+            "$libcrypto" -ldl -pthread -lm
 
       - name: Capture environment
         id: env
@@ -70,7 +90,7 @@ jobs:
           {
             echo "cpu=$CPU"
             echo "cpus=$(nproc)"
-            echo "openssl=$(openssl version | awk '{print $2}')"
+            echo "openssl=$("$RUNNER_TEMP/openssl/bin/openssl" version | awk '{print $2}')"
           } >> "$GITHUB_OUTPUT"
 
       - name: Run paired benchmark
