@@ -115,6 +115,59 @@ func TestMatch(t *testing.T) {
 	}
 }
 
+// TestCompare 验证候选核对状态：匹配 / 不一致 / 不支持 / 无可用结果，
+// 以及裸哈希多候选算法命中的具体算法与裸单算法候选。
+func TestCompare(t *testing.T) {
+	computed := map[string]string{
+		"SHA256":   sha256Hello,
+		"MD5":      strings.Repeat("1", 32),
+		"SHA3-256": strings.Repeat("0", 64),
+		"BLAKE3":   strings.Repeat("0", 64),
+	}
+	cands := []Candidate{
+		{Algo: "SHA256", Hex: strings.ToLower(sha256Hello)},
+		{Algo: "MD5", Hex: md5Hello},
+		{Algo: "SHA1", Hex: sha1Hello},
+		{Algo: "", RawAlgo: "blake2b", Hex: sha256Hello},
+		{Algo: "SHA256", Bare: true, Algos: []string{"SHA256", "SHA3-256", "BLAKE3"}, Hex: strings.ToLower(sha256Hello)},
+		{Algo: "SHA256", Bare: true, Algos: []string{"SHA256", "SHA3-256", "BLAKE3"}, Hex: strings.Repeat("f", 64)},
+		{Algo: "SHA1", Bare: true, Algos: []string{"SHA1"}, Hex: sha1Hello},
+	}
+	got := Compare(cands, computed)
+	want := []struct {
+		status  Status
+		matched string
+	}{
+		{StatusMatched, "SHA256"},
+		{StatusMismatch, ""},
+		{StatusUnavailable, ""},
+		{StatusUnsupported, ""},
+		{StatusMatched, "SHA256"},
+		{StatusMismatch, ""},
+		{StatusUnavailable, ""},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("Compare returned %d results, want %d: %+v", len(got), len(want), got)
+	}
+	for i, w := range want {
+		if got[i].Status != w.status || got[i].MatchedAlgo != w.matched {
+			t.Errorf("result[%d] = {%v, %q}, want {%v, %q}", i, got[i].Status, got[i].MatchedAlgo, w.status, w.matched)
+		}
+	}
+}
+
+func TestCompareBareMatchesLaterAlgo(t *testing.T) {
+	cands := Parse(strings.ToLower(sha3_256Hello))
+	computed := map[string]string{
+		"SHA256":   strings.Repeat("0", 64),
+		"SHA3-256": sha3_256Hello,
+	}
+	got := Compare(cands, computed)
+	if len(got) != 1 || got[0].Status != StatusMatched || got[0].MatchedAlgo != "SHA3-256" {
+		t.Fatalf("unexpected compare result: %+v", got)
+	}
+}
+
 // TestParseBareAlgos 验证裸十六进制候选携带同长度算法列表（按常见度排序），带前缀候选不是 Bare。
 func TestParseBareAlgos(t *testing.T) {
 	cases := []struct {

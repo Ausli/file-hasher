@@ -47,15 +47,70 @@ func matchValue(actual, want string) bool {
 	return actual != "" && strings.EqualFold(actual, want)
 }
 
+// Status 是单个剪贴板候选与计算结果的核对状态。
+// 展示层只根据状态渲染文案，不再自行重复匹配规则。
+type Status int
+
+const (
+	// StatusMatched：候选与某个已算出的算法摘要一致。
+	StatusMatched Status = iota
+	// StatusMismatch：候选有可比对的结果，但均不一致。
+	StatusMismatch
+	// StatusUnsupported：识别到了不支持的算法前缀。
+	StatusUnsupported
+	// StatusUnavailable：候选对应的算法没有可用结果（计算失败）。
+	StatusUnavailable
+)
+
+// Result 是一个剪贴板候选的核对结果。
+type Result struct {
+	Candidate   Candidate
+	Status      Status
+	MatchedAlgo string // StatusMatched 时命中的算法名（裸哈希为具体命中的候选算法）
+}
+
+// Compare 逐个核对剪贴板候选与已计算结果。
+// 裸十六进制候选对应同长度多个算法时，按 Algos 顺序取第一个命中的算法。
+func Compare(cands []Candidate, computed map[string]string) []Result {
+	out := make([]Result, 0, len(cands))
+	for _, c := range cands {
+		res := Result{Candidate: c}
+		switch {
+		case c.Algo == "":
+			res.Status = StatusUnsupported
+		case c.Bare && len(c.Algos) > 1:
+			res.Status = StatusMismatch
+			for _, algo := range c.Algos {
+				if matchValue(computed[algo], c.Hex) {
+					res.Status = StatusMatched
+					res.MatchedAlgo = algo
+					break
+				}
+			}
+		default:
+			actual := computed[c.Algo]
+			switch {
+			case actual == "":
+				res.Status = StatusUnavailable
+			case strings.EqualFold(actual, c.Hex):
+				res.Status = StatusMatched
+				res.MatchedAlgo = c.Algo
+			default:
+				res.Status = StatusMismatch
+			}
+		}
+		out = append(out, res)
+	}
+	return out
+}
+
 // Match 返回与剪贴板候选一致的算法集合（算法名 → true）。
 // 裸十六进制候选会检查同长度全部候选算法，任一算法与剪贴板值一致即标为匹配。
 func Match(cands []Candidate, computed map[string]string) map[string]bool {
 	matched := make(map[string]bool)
-	for _, c := range cands {
-		for _, algo := range c.Algorithms() {
-			if matchValue(computed[algo], c.Hex) {
-				matched[algo] = true
-			}
+	for _, r := range Compare(cands, computed) {
+		if r.Status == StatusMatched {
+			matched[r.MatchedAlgo] = true
 		}
 	}
 	return matched
