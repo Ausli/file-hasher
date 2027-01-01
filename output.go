@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/Ausli/file-hasher/internal/clipboard"
-	"github.com/Ausli/file-hasher/internal/compute"
+	"github.com/Ausli/file-hasher/internal/flow"
 	"github.com/Ausli/file-hasher/internal/format"
 	"github.com/Ausli/file-hasher/internal/hashing"
 	"github.com/Ausli/file-hasher/internal/platform"
@@ -47,24 +47,24 @@ func printFileInfo(name, path string, size int64, modTime time.Time) {
 }
 
 // printResults 打印各算法结果（与剪贴板一致的算法整行高亮）。
-func printResults(results []compute.Result, matched map[string]bool) {
+func printResults(rows []flow.Row) {
 	platform.SetColor(styleGreen)
 	fmt.Println("🔒 哈希值结果")
 	platform.SetColor(styleDefault)
 	maxWidth := 0
-	for _, r := range results {
+	for _, r := range rows {
 		if len(r.Name) > maxWidth {
 			maxWidth = len(r.Name)
 		}
 	}
 	maxWidth += 2
-	for _, r := range results {
+	for _, r := range rows {
 		value := r.Hex
 		if r.Err != nil {
 			value = "错误: " + r.Err.Error()
 		}
 		line := fmt.Sprintf("%-*s: %s", maxWidth, r.Name, value)
-		if matched[r.Name] {
+		if r.Matched {
 			platform.SetColor(styleMatch)
 			fmt.Println(line + "  ✅ 与剪贴板一致")
 			platform.SetColor(styleDefault)
@@ -74,58 +74,51 @@ func printResults(results []compute.Result, matched map[string]bool) {
 	}
 }
 
-func printClipboardReport(status string, cands []clipboard.Candidate, computed map[string]string) {
+// printClipboardReport 渲染 flow 返回的结构化剪贴板核对结果。
+func printClipboardReport(report flow.ClipboardReport) {
 	fmt.Println()
 	platform.SetColor(styleCyan)
 	fmt.Println("📋 剪贴板对比")
 	platform.SetColor(styleDefault)
 
-	if status != "" {
+	if report.ReadErr != nil {
 		platform.SetColor(styleYellow)
-		fmt.Printf("   %s\n", status)
+		fmt.Printf("   剪贴板: %s，未做对比\n", report.ReadErr.Error())
 		platform.SetColor(styleDefault)
 		return
 	}
-	for _, c := range cands {
-		if c.Algo == "" {
+	if len(report.Candidates) == 0 {
+		platform.SetColor(styleYellow)
+		fmt.Println("   剪贴板里没有识别到哈希文本（支持 原始十六进制，或 sha256:xxxx 这类“算法:哈希”格式）")
+		platform.SetColor(styleDefault)
+		return
+	}
+	for _, res := range report.Results {
+		c := res.Candidate
+		switch res.Status {
+		case clipboard.StatusUnsupported:
 			platform.SetColor(styleYellow)
 			fmt.Printf("   ⚠️  剪贴板里的 %s: 暂不支持该算法（支持 %s）\n", c.RawAlgo, strings.Join(hashing.Algorithms(), "、"))
 			platform.SetColor(styleDefault)
-			continue
-		}
-		if c.Bare && len(c.Algos) > 1 {
-			matched := ""
-			for _, a := range c.Algos {
-				if actual := computed[a]; actual != "" && strings.EqualFold(actual, c.Hex) {
-					matched = a
-					break
-				}
-			}
-			if matched != "" {
-				platform.SetColor(styleGreen)
-				fmt.Printf("   ✅ %s 一致（裸哈希按长度依次匹配）\n", matched)
-				platform.SetColor(styleDefault)
+		case clipboard.StatusMatched:
+			platform.SetColor(styleGreen)
+			if c.Bare && len(c.Algos) > 1 {
+				fmt.Printf("   ✅ %s 一致（裸哈希按长度依次匹配）\n", res.MatchedAlgo)
 			} else {
-				platform.SetColor(styleRed)
-				fmt.Printf("   ❌ 裸哈希与同长度候选均不一致（已依次尝试: %s；剪贴板: %s）\n", strings.Join(c.Algos, "、"), c.Hex)
-				platform.SetColor(styleDefault)
+				fmt.Printf("   ✅ %s 一致\n", c.Algo)
 			}
-			continue
-		}
-		actual := computed[c.Algo]
-		if actual == "" {
+			platform.SetColor(styleDefault)
+		case clipboard.StatusUnavailable:
 			platform.SetColor(styleRed)
 			fmt.Printf("   ❌ %s 无法对比（该算法计算失败）\n", c.Algo)
 			platform.SetColor(styleDefault)
-			continue
-		}
-		if strings.EqualFold(actual, c.Hex) {
-			platform.SetColor(styleGreen)
-			fmt.Printf("   ✅ %s 一致\n", c.Algo)
-			platform.SetColor(styleDefault)
-		} else {
+		case clipboard.StatusMismatch:
 			platform.SetColor(styleRed)
-			fmt.Printf("   ❌ %s 不一致（剪贴板: %s）\n", c.Algo, c.Hex)
+			if c.Bare && len(c.Algos) > 1 {
+				fmt.Printf("   ❌ 裸哈希与同长度候选均不一致（已依次尝试: %s；剪贴板: %s）\n", strings.Join(c.Algos, "、"), c.Hex)
+			} else {
+				fmt.Printf("   ❌ %s 不一致（剪贴板: %s）\n", c.Algo, c.Hex)
+			}
 			platform.SetColor(styleDefault)
 		}
 	}

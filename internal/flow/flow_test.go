@@ -4,7 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Ausli/file-hasher/internal/clipboard"
 )
@@ -50,8 +52,8 @@ func TestRunInitialOnly(t *testing.T) {
 	if len(out.Attempted) != 2 || !out.Attempted["MD5"] || !out.Attempted["SHA256"] {
 		t.Fatalf("attempted = %+v", out.Attempted)
 	}
-	if len(out.Matched) != 0 || len(out.Candidates) != 0 {
-		t.Fatalf("unexpected clipboard data: %+v", out)
+	if !out.Clipboard.Disabled || out.Clipboard.Checked || len(out.Clipboard.Matched) != 0 || len(out.Clipboard.Candidates) != 0 {
+		t.Fatalf("unexpected clipboard data: %+v", out.Clipboard)
 	}
 }
 
@@ -63,8 +65,8 @@ func TestRunExplicitClipboardCandidate(t *testing.T) {
 		FileSize:   size,
 		Algorithms: []string{"MD5", "SHA256"},
 		ChunkSize:  4 << 20,
-		Candidates: func() []clipboard.Candidate {
-			return clipboard.Parse("sha1:" + strings.ToLower(sha1Hello))
+		ReadClipboard: func() (string, error) {
+			return "sha1:" + strings.ToLower(sha1Hello), nil
 		},
 		OnRound: func(r Round) { rounds = append(rounds, r) },
 	})
@@ -79,8 +81,12 @@ func TestRunExplicitClipboardCandidate(t *testing.T) {
 		strings.Join(r.Explicit, ",") != "SHA1" || len(r.Bare) != 0 {
 		t.Fatalf("supplementary round = %+v", r)
 	}
-	if out.Computed["SHA1"] != sha1Hello || !out.Matched["SHA1"] || len(out.Results) != 3 {
+	if out.Computed["SHA1"] != sha1Hello || !out.Clipboard.Matched["SHA1"] || len(out.Results) != 3 {
 		t.Fatalf("unexpected outcome: %+v", out)
+	}
+	if !out.Clipboard.Checked || out.Clipboard.ReadErr != nil || len(out.Clipboard.Results) != 1 ||
+		out.Clipboard.Results[0].Status != clipboard.StatusMatched || out.Clipboard.Results[0].MatchedAlgo != "SHA1" {
+		t.Fatalf("unexpected clipboard report: %+v", out.Clipboard)
 	}
 }
 
@@ -92,8 +98,8 @@ func TestRunBareMatchStopsEarly(t *testing.T) {
 		FileSize:   size,
 		Algorithms: []string{"MD5", "SHA256", "SHA512"},
 		ChunkSize:  4 << 20,
-		Candidates: func() []clipboard.Candidate {
-			return clipboard.Parse(strings.ToLower(sha3_256Hello))
+		ReadClipboard: func() (string, error) {
+			return strings.ToLower(sha3_256Hello), nil
 		},
 		OnRound: func(r Round) { rounds = append(rounds, r) },
 	})
@@ -107,8 +113,8 @@ func TestRunBareMatchStopsEarly(t *testing.T) {
 	if r.Index != 1 || r.Total != 2 || strings.Join(r.Bare, ",") != "SHA3-256" || strings.Join(r.Algorithms, ",") != "SHA3-256" {
 		t.Fatalf("bare round = %+v", r)
 	}
-	if out.Computed["SHA3-256"] != sha3_256Hello || !out.Matched["SHA3-256"] || out.Matched["BLAKE3"] {
-		t.Fatalf("unexpected matched: %+v", out.Matched)
+	if out.Computed["SHA3-256"] != sha3_256Hello || !out.Clipboard.Matched["SHA3-256"] || out.Clipboard.Matched["BLAKE3"] {
+		t.Fatalf("unexpected matched: %+v", out.Clipboard.Matched)
 	}
 	if out.Attempted["BLAKE3"] || out.Computed["BLAKE3"] != "" {
 		t.Fatalf("BLAKE3 should not be attempted after SHA3-256 match: %+v", out.Attempted)
@@ -123,8 +129,8 @@ func TestRunBareMismatchExhaustsCandidates(t *testing.T) {
 		FileSize:   size,
 		Algorithms: []string{"MD5", "SHA256", "SHA512"},
 		ChunkSize:  4 << 20,
-		Candidates: func() []clipboard.Candidate {
-			return clipboard.Parse(strings.Repeat("0", 64))
+		ReadClipboard: func() (string, error) {
+			return strings.Repeat("0", 64), nil
 		},
 		OnRound: func(r Round) { rounds = append(rounds, r) },
 	})
@@ -138,68 +144,116 @@ func TestRunBareMismatchExhaustsCandidates(t *testing.T) {
 		rounds[2].Index != 2 || rounds[2].Total != 2 {
 		t.Fatalf("bare rounds = %+v", rounds[1:])
 	}
-	if len(out.Matched) != 0 {
-		t.Fatalf("matched = %+v, want none", out.Matched)
+	if len(out.Clipboard.Matched) != 0 {
+		t.Fatalf("matched = %+v, want none", out.Clipboard.Matched)
 	}
 	for _, a := range []string{"SHA256", "SHA3-256", "BLAKE3"} {
 		if !out.Attempted[a] {
 			t.Fatalf("algorithm %s should be attempted: %+v", a, out.Attempted)
 		}
 	}
+	if len(out.Clipboard.Results) != 1 || out.Clipboard.Results[0].Status != clipboard.StatusMismatch {
+		t.Fatalf("unexpected clipboard results: %+v", out.Clipboard.Results)
+	}
 }
 
-func TestRunCandidatesWaitsForInitialRound(t *testing.T) {
+// TestRunWaitsForClipboardAfterInitialRound 验证首轮计算先完成，随后等待并发中的
+// 剪贴板读取结果并继续执行补算轮。
+func TestRunWaitsForClipboardAfterInitialRound(t *testing.T) {
 	path, size := writeHello(t)
-	initialDone := false
-	called := false
-	_, err := Run(Options{
-		Path:       path,
-		FileSize:   size,
-		Algorithms: []string{"MD5"},
-		ChunkSize:  4 << 20,
-		Candidates: func() []clipboard.Candidate {
-			called = true
-			if !initialDone {
-				t.Error("Candidates called before initial round finished")
-			}
-			return nil
-		},
-		OnRound: func(r Round) {
-			if r.Initial {
-				initialDone = true
-			}
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
+	readStarted := make(chan struct{})
+	release := make(chan struct{})
+	type runResult struct {
+		out Outcome
+		err error
 	}
-	if !called {
-		t.Fatal("Candidates was not called")
+	done := make(chan runResult, 1)
+	go func() {
+		out, err := Run(Options{
+			Path:       path,
+			FileSize:   size,
+			Algorithms: []string{"MD5"},
+			ChunkSize:  4 << 20,
+			ReadClipboard: func() (string, error) {
+				close(readStarted)
+				<-release
+				return "sha1:" + strings.ToLower(sha1Hello), nil
+			},
+		})
+		done <- runResult{out, err}
+	}()
+	select {
+	case <-readStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("ReadClipboard was not started")
+	}
+	select {
+	case r := <-done:
+		t.Fatalf("Run returned before clipboard read finished: %+v", r)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case r := <-done:
+		if r.err != nil {
+			t.Fatal(r.err)
+		}
+		if r.out.Computed["MD5"] != md5Hello || !r.out.Clipboard.Checked || !r.out.Clipboard.Matched["SHA1"] {
+			t.Fatalf("unexpected outcome: %+v", r.out)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run did not finish after clipboard released")
 	}
 }
 
-func TestRunInitialErrorSkipsCandidates(t *testing.T) {
+// TestRunInitialErrorDoesNotWaitForClipboard 验证首轮计算失败时立即返回，
+// 不等待仍在阻塞中的剪贴板读取。
+func TestRunInitialErrorDoesNotWaitForClipboard(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "missing.bin")
-	called := false
-	out, err := Run(Options{
-		Path:       path,
-		FileSize:   -1,
-		Algorithms: []string{"MD5"},
-		ChunkSize:  4 << 20,
-		Candidates: func() []clipboard.Candidate {
-			called = true
-			return nil
-		},
-	})
-	if err == nil {
-		t.Fatal("expected error for missing file")
+	readStarted := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	unblock := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+	type runResult struct {
+		out Outcome
+		err error
 	}
-	if called {
-		t.Fatal("Candidates should not be called when initial round fails")
+	done := make(chan runResult, 1)
+	go func() {
+		out, err := Run(Options{
+			Path:       path,
+			FileSize:   -1,
+			Algorithms: []string{"MD5"},
+			ChunkSize:  4 << 20,
+			ReadClipboard: func() (string, error) {
+				close(readStarted)
+				<-release
+				return "sha1:" + strings.ToLower(sha1Hello), nil
+			},
+		})
+		done <- runResult{out, err}
+	}()
+	select {
+	case <-readStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("ReadClipboard was not started")
 	}
-	if len(out.Results) != 0 || len(out.Computed) != 0 || len(out.Matched) != 0 {
-		t.Fatalf("unexpected outcome on error: %+v", out)
+	select {
+	case r := <-done:
+		if r.err == nil {
+			t.Fatal("expected error for missing file")
+		}
+		if len(r.out.Results) != 0 || len(r.out.Computed) != 0 || len(r.out.Clipboard.Matched) != 0 {
+			t.Fatalf("unexpected outcome on error: %+v", r.out)
+		}
+		if r.out.Clipboard.Checked {
+			t.Fatalf("clipboard should not be marked checked: %+v", r.out.Clipboard)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run blocked waiting for clipboard after initial round error")
 	}
+	unblock()
 }
 
 func TestRunSupplementaryErrorKeepsPriorResults(t *testing.T) {
@@ -209,12 +263,16 @@ func TestRunSupplementaryErrorKeepsPriorResults(t *testing.T) {
 		FileSize:   size,
 		Algorithms: []string{"MD5", "SHA256"},
 		ChunkSize:  4 << 20,
-		Candidates: func() []clipboard.Candidate {
-			// 首轮结束后删掉文件，让补算轮读取失败；同时提供可匹配主计算结果的候选。
-			if rmErr := os.Remove(path); rmErr != nil {
-				t.Fatal(rmErr)
+		ReadClipboard: func() (string, error) {
+			return "sha1:" + sha1Hello, nil
+		},
+		OnRound: func(r Round) {
+			if !r.Initial {
+				// 补算轮开始前删掉文件，让补算轮读取失败。
+				if rmErr := os.Remove(path); rmErr != nil {
+					t.Fatal(rmErr)
+				}
 			}
-			return clipboard.Parse("sha1:" + sha1Hello)
 		},
 	})
 	if err == nil {
@@ -225,6 +283,12 @@ func TestRunSupplementaryErrorKeepsPriorResults(t *testing.T) {
 	}
 	if out.Attempted["SHA1"] != true {
 		t.Fatalf("failed round algorithm should be marked attempted: %+v", out.Attempted)
+	}
+	if len(out.Failed) != 1 || out.Failed[0] != "SHA1" {
+		t.Fatalf("failed round algorithms = %v, want [SHA1]", out.Failed)
+	}
+	if len(out.Clipboard.Results) != 1 || out.Clipboard.Results[0].Status != clipboard.StatusUnavailable {
+		t.Fatalf("unexpected clipboard report on error: %+v", out.Clipboard)
 	}
 }
 
@@ -241,8 +305,8 @@ func TestRunProgressResetsPerRound(t *testing.T) {
 		FileSize:   1024,
 		Algorithms: []string{"MD5", "SHA256"},
 		ChunkSize:  256,
-		Candidates: func() []clipboard.Candidate {
-			return clipboard.Parse("sha1:" + sha1Hello)
+		ReadClipboard: func() (string, error) {
+			return "sha1:" + sha1Hello, nil
 		},
 		OnRound: func(r Round) {
 			if r.Initial {
@@ -271,5 +335,29 @@ func TestRunProgressResetsPerRound(t *testing.T) {
 				t.Fatalf("round %d progress = %v, want %v", i, got, want)
 			}
 		}
+	}
+}
+
+// TestOutcomeRows 验证展示行带上匹配标记与顺序。
+func TestOutcomeRows(t *testing.T) {
+	path, size := writeHello(t)
+	out, err := Run(Options{
+		Path:       path,
+		FileSize:   size,
+		Algorithms: []string{"MD5", "SHA256"},
+		ChunkSize:  4 << 20,
+		ReadClipboard: func() (string, error) {
+			return "md5:" + strings.ToLower(md5Hello), nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := out.Rows()
+	if len(rows) != 2 || rows[0].Name != "MD5" || rows[0].Hex != md5Hello || !rows[0].Matched {
+		t.Fatalf("rows = %+v", rows)
+	}
+	if rows[1].Name != "SHA256" || rows[1].Hex != sha256Hello || rows[1].Matched {
+		t.Fatalf("rows = %+v", rows)
 	}
 }

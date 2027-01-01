@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Ausli/file-hasher/internal/clipboard"
 	"github.com/Ausli/file-hasher/internal/flow"
 	"github.com/Ausli/file-hasher/internal/hashing"
 	"github.com/Ausli/file-hasher/internal/platform"
@@ -26,17 +25,11 @@ func newStateFactory() func(string) (hashing.State, error) {
 	return hashing.NewState
 }
 
-// clipboardResult 是后台剪贴板读取/解析 goroutine 的结果。
-type clipboardResult struct {
-	cands []clipboard.Candidate
-	err   error
-}
-
 // readClipboardText 读取剪贴板文本；测试可替换以注入固定内容。
 var readClipboardText = platform.ReadClipboardText
 
-// doWork 是主流程：校验文件 → 启动剪贴板读取（与计算并发）→ 通过共享 flow 执行
-// 主计算与剪贴板补算/裸哈希依次匹配 → 输出结果与对比报告。
+// doWork 是单文件主流程：校验文件 → 通过共享 flow 执行主计算、剪贴板补算/裸哈希依次匹配
+// （剪贴板读取与首轮计算由 flow 并发调度）→ 渲染结果与对比报告。
 func doWork(opts *options, start time.Time) int {
 	info, err := os.Stat(opts.File)
 	if err != nil || info.IsDir() {
@@ -48,31 +41,13 @@ func doWork(opts *options, start time.Time) int {
 		absPath = opts.File
 	}
 
-	// 剪贴板读取/解析与哈希计算并发：Windows 上可能有打开剪贴板重试，Unix 上可能要 fork
-	// pbpaste / wl-paste / xclip，这些延迟通常可以完全被计算时间遮住。
-	var clipCh chan clipboardResult
-	if !opts.NoClipboard {
-		clipCh = make(chan clipboardResult, 1)
-		go func() {
-			text, cerr := readClipboardText()
-			if cerr != nil {
-				clipCh <- clipboardResult{err: cerr}
-				return
-			}
-			clipCh <- clipboardResult{cands: clipboard.Parse(text)}
-		}()
-	}
-
 	printFileInfo(info.Name(), absPath, info.Size(), info.ModTime())
 
 	// 执行哈希计算（先用请求/默认的算法列表，不等剪贴板）
 	printLine(styleCyan, fmt.Sprintf("🔍 开始计算哈希值（%s）...\n", strings.Join(opts.Algorithms, "、")))
 	factory := newStateFactory()
 
-	var (
-		bar        *progressBar
-		clipStatus string
-	)
+	var bar *progressBar
 	finishBar := func() {
 		if bar != nil {
 			bar.Finish()
@@ -80,31 +55,14 @@ func doWork(opts *options, start time.Time) int {
 		}
 	}
 
-	// candidates 在首轮计算结束后由 flow 调用：先清掉进度行，再等待并发的剪贴板结果。
-	var candidates func() []clipboard.Candidate
-	if !opts.NoClipboard {
-		candidates = func() []clipboard.Candidate {
-			finishBar()
-			cr := <-clipCh
-			if cr.err != nil {
-				clipStatus = fmt.Sprintf("剪贴板: %s，未做对比", cr.err.Error())
-				return nil
-			}
-			if len(cr.cands) == 0 {
-				clipStatus = "剪贴板里没有识别到哈希文本（支持 原始十六进制，或 sha256:xxxx 这类“算法:哈希”格式）"
-				return nil
-			}
-			return cr.cands
-		}
-	}
-
 	outcome, err := flow.Run(flow.Options{
-		Path:       absPath,
-		FileSize:   info.Size(),
-		Algorithms: opts.Algorithms,
-		ChunkSize:  opts.ChunkBytes,
-		NewState:   factory,
-		Candidates: candidates,
+		Path:          absPath,
+		FileSize:      info.Size(),
+		Algorithms:    opts.Algorithms,
+		ChunkSize:     opts.ChunkBytes,
+		NewState:      factory,
+		ReadClipboard: readClipboardText,
+		NoClipboard:   opts.NoClipboard,
 		OnRound: func(r flow.Round) {
 			finishBar()
 			if r.Initial {
@@ -135,11 +93,10 @@ func doWork(opts *options, start time.Time) int {
 		return 1
 	}
 
-	printResults(outcome.Results, outcome.Matched)
+	printResults(outcome.Rows())
 
-	// 剪贴板对比小结
 	if !opts.NoClipboard {
-		printClipboardReport(clipStatus, outcome.Candidates, outcome.Computed)
+		printClipboardReport(outcome.Clipboard)
 	}
 
 	printDone(time.Since(start))

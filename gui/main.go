@@ -2,9 +2,10 @@
 
 // file-hasher-gui：file-hasher 的图形窗口版本（windowsgui 子系统），供 Windows 右键菜单使用。
 //
-// 计算逻辑与命令行版（file-hasher.exe，console 子系统）共用 internal/flow（计算与剪贴板
-// 补算编排）、internal/compute（读盘与计算管线）、internal/hashing、internal/clipboard、
-// internal/cliargs、internal/format、internal/platform；窗口用 Win32 GDI 自绘（无第三方依赖），
+// 分工：GUI 只负责 Windows 窗口/GDI 绘制/交互/复制（展示与 GUI 连接层），不做算法计算、
+// 剪贴板解析与匹配；这些全部由命令行版也共用的 internal/flow 编排并返回结构化结果
+// （连同 internal/compute、internal/hashing、internal/clipboard、internal/cliargs、
+// internal/format、internal/platform）。窗口用 Win32 GDI 自绘（无第三方依赖），
 // 显示文件名/路径/大小/时间与各算法哈希，支持逐项复制和全部复制，并显示剪贴板比对结果。
 //
 // 构建：go build -ldflags "-s -w -H=windowsgui" -o file-hasher-gui.exe ./gui
@@ -15,12 +16,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"sync/atomic"
 
 	"github.com/Ausli/file-hasher/internal/cliargs"
-	"github.com/Ausli/file-hasher/internal/clipboard"
 	"github.com/Ausli/file-hasher/internal/flow"
 	"github.com/Ausli/file-hasher/internal/format"
 	"github.com/Ausli/file-hasher/internal/platform"
@@ -105,23 +104,6 @@ func main() {
 		absPath = opts.File
 	}
 
-	// 剪贴板里的哈希：带算法前缀的直接加入本次计算；裸十六进制候选在主计算后按常见度依次匹配
-	// （命中即停，不预先全算），由后台计算里的 clipboard.Matcher 调度。
-	var cands []clipboard.Candidate
-	clipRead := false
-	if !opts.NoClipboard {
-		if text, cerr := platform.ReadClipboardText(); cerr == nil {
-			clipRead = true
-			cands = clipboard.Parse(text)
-			for _, c := range cands {
-				if c.Bare || c.Algo == "" || slices.Contains(opts.Algorithms, c.Algo) {
-					continue
-				}
-				opts.Algorithms = append(opts.Algorithms, c.Algo)
-			}
-		}
-	}
-
 	algos := append([]string(nil), opts.Algorithms...)
 	setStage("正在计算 " + strings.Join(algos, "、"))
 
@@ -154,59 +136,57 @@ func main() {
 			return strings.Join(parts, "；")
 		}
 
-		var current []string
 		outcome, cerr := flow.Run(flow.Options{
-			Path:       absPath,
-			FileSize:   info.Size(),
-			Algorithms: algos,
-			ChunkSize:  opts.ChunkBytes, // 与命令行版默认块大小一致（默认 4 MB）
-			Candidates: func() []clipboard.Candidate { return cands },
+			Path:          absPath,
+			FileSize:      info.Size(),
+			Algorithms:    algos,
+			ChunkSize:     opts.ChunkBytes, // 与命令行版默认块大小一致（默认 4 MB）
+			ReadClipboard: platform.ReadClipboardText,
+			NoClipboard:   opts.NoClipboard,
 			OnRound: func(r flow.Round) {
-				current = r.Algorithms
 				setStage(stageFor(r))
 				gProgress.Store(0)
 			},
 			OnProgress: updateProgress,
 		})
 
-		results := make([]displayRow, 0, len(algos)+len(outcome.Results))
-		for _, r := range outcome.Results {
+		rows := outcome.Rows()
+		results := make([]displayRow, 0, len(rows)+len(outcome.Failed))
+		var matchedNames []string
+		for _, r := range rows {
 			value := r.Hex
 			if r.Err != nil {
 				value = "错误: " + r.Err.Error()
 			}
-			results = append(results, displayRow{name: r.Name, value: value})
-		}
-		if cerr != nil {
-			for _, name := range current {
-				results = append(results, displayRow{name: name, value: "错误: " + cerr.Error()})
+			results = append(results, displayRow{name: r.Name, value: value, matched: r.Matched})
+			if r.Matched {
+				matchedNames = append(matchedNames, r.Name)
 			}
 		}
-
-		matched := outcome.Matched
-		var matchedNames []string
-		for i := range results {
-			if matched[results[i].name] {
-				results[i].matched = true
-				matchedNames = append(matchedNames, results[i].name)
+		if cerr != nil {
+			for _, name := range outcome.Failed {
+				results = append(results, displayRow{name: name, value: "错误: " + cerr.Error()})
 			}
 		}
 
 		d := base
 		d.computing = false
 		d.rows = results
+		clip := outcome.Clipboard
 		switch {
 		case len(matchedNames) > 0:
 			d.clipNote = strings.Join(matchedNames, "、") + " 与剪贴板一致"
 			d.clipOK = true
-		case clipRead && len(cands) > 0:
-			if bare := clipboard.BareCandidateAlgos(cands); len(bare) > 0 {
-				d.clipNote = "剪贴板裸哈希与同长度候选（" + strings.Join(bare, "、") + "）均不一致"
-			} else {
-				d.clipNote = "剪贴板里有哈希，但与计算结果不一致"
-			}
-		case clipRead:
+		case clip.Disabled || !clip.Checked:
+			// 未启用剪贴板读取，或首轮就失败、还没拿到剪贴板结果：不显示对比说明。
+		case clip.ReadErr != nil:
+			d.clipNote = "剪贴板: " + clip.ReadErr.Error() + "，未做对比"
+		case len(clip.Candidates) == 0:
 			d.clipNote = "剪贴板里没有识别到哈希文本"
+		case len(clip.BareAlgos()) > 0:
+			d.clipNote = "剪贴板裸哈希与同长度候选（" + strings.Join(clip.BareAlgos(), "、") + "）均不一致"
+		default:
+			d.clipNote = "剪贴板里有哈希，但与计算结果不一致"
 		}
 		return d
 	})
