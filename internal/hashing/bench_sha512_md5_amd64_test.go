@@ -4,7 +4,7 @@ package hashing
 
 // SHA-384 / SHA-512 / MD5 配对基准（与 bench_sha256_amd64_test.go 同一套 ABCCBA 方法：
 // 同进程正序+逆序交替测量，用逐轮配对比值抵消 CPU 频率漂移）。
-// 仅在 -tags benchsha256 下编译；设置 BENCH_OPENSSL_BIN 可把 bench/openssl_bench.c
+// 仅在 -tags benchsha256 下编译；设置 BENCH_OPENSSL_BIN 可把 compare-baselines 分支的 bench/openssl_bench.c
 // 编译出的 OpenSSL 子进程加入同一轮配对。
 
 import (

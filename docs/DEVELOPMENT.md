@@ -111,8 +111,7 @@ file-hasher/
 ├── gui/                      Windows 图形界面壳（Win32 GDI 自绘，windowsgui 子系统；只负责窗口/绘制/交互/复制，不做计算；非 Windows 为空 main）
 ├── docs/                     文档与 README 界面截图（USAGE.md、USAGE.en.md、DEVELOPMENT.md、gui.png、gui-dark.png）
 ├── README.md / README.en.md  项目主页（中 / 英文，链接到 USAGE / DEVELOPMENT）
-├── tools/genbench/           基准变体汇编生成器（go run ./tools/genbench）
-└── bench/openssl_bench.c     配对基准用的 OpenSSL 参考实现（仅 CI 基准工作流编译）
+└── tools/genbench/           基准变体汇编生成器（go run ./tools/genbench）
 ```
 
 依赖方向：main / gui（仅 Windows）→ internal/*；
@@ -165,9 +164,11 @@ go test -tags purego ./...
 # CI 的 test-unix（ubuntu-latest）会重跑本命令并 git diff --exit-code 校验生成器与产物一致）
 go run ./tools/genbench
 
-# 编译 OpenSSL 参考实现（子进程配对；算法参数 sha256|sha384|sha512|md5，
+# 编译 OpenSSL 参考实现（源码随 bench/ 移至 compare-baselines 分支；算法参数 sha256|sha384|sha512|md5，
 # 也可设 OPENSSL_ia32cap=":~0x20000000" 让 SHA-256 走 AVX2 路径）
-gcc -O2 -o openssl_bench bench/openssl_bench.c -lcrypto
+git fetch origin compare-baselines
+git show origin/compare-baselines:bench/openssl_bench.c > openssl_bench.c
+gcc -O2 -o openssl_bench openssl_bench.c -lcrypto
 
 # 本地跑配对基准（SHA-256：生成器变体/生产 AVX2/标准库；SHA-384/SHA-512/MD5：生产/标准库；
 # 设置 BENCH_OPENSSL_BIN="$PWD/openssl_bench" 可加 OpenSSL 子进程，ABCCBA 配对 25 轮）

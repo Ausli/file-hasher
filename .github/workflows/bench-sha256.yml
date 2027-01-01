@@ -71,20 +71,26 @@ jobs:
           } > sysinfo.txt 2>&1 || true
           cat sysinfo.txt
 
+      - name: Fetch openssl_bench.c (compare-baselines branch)
+        if: runner.os == 'Linux'
+        run: |
+          git fetch --depth=1 origin compare-baselines
+          git show FETCH_HEAD:bench/openssl_bench.c > openssl_bench.c
+
       - name: Cache openssl_bench binary (Linux)
         if: runner.os == 'Linux'
         id: cache-openssl-bench
         uses: actions/cache@v4
         with:
           path: openssl_bench
-          key: openssl-bench-${{ runner.os }}-${{ hashFiles('bench/openssl_bench.c') }}
+          key: openssl-bench-${{ runner.os }}-${{ hashFiles('openssl_bench.c') }}
 
       - name: Install libssl-dev & build openssl_bench (Linux)
         if: runner.os == 'Linux' && steps.cache-openssl-bench.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq libssl-dev >/dev/null
-          gcc -O2 -o openssl_bench bench/openssl_bench.c -lcrypto
+          gcc -O2 -o openssl_bench openssl_bench.c -lcrypto
 
       - name: Run benchmark (Linux, pinned CPU)
         if: runner.os == 'Linux'

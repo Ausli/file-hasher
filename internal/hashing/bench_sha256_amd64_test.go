@@ -7,7 +7,7 @@ package hashing
 //	go test -tags benchsha256 -run TestBenchSHA256 -v -count=1 .
 //
 // 同一进程内交替测量：生产实现 base、若干生成器变体（见 tools/genbench）、
-// Go 标准库；若设置了 BENCH_OPENSSL_BIN（CI 中由 gcc 编译的 bench/openssl_bench.c），
+// Go 标准库；若设置了 BENCH_OPENSSL_BIN（CI 中由 gcc 编译的 compare-baselines 分支 bench/openssl_bench.c），
 // 还把 OpenSSL EVP 作为第三方子进程加入同一轮。每轮按正序+逆序对称采样
 // （ABCC...CBA），用逐轮配对比值抵消 CPU 频率漂移，因此结果可在不同 runner 硬件间
 // 比较“比值”（绝对 MB/s 只在同一次 job 内可比）。
@@ -62,7 +62,7 @@ type throughputReporter interface {
 	ReportedMBps() float64
 }
 
-// subprocessState 通过外部程序测量 OpenSSL 吞吐（bench/openssl_bench.c）；
+// subprocessState 通过外部程序测量 OpenSSL 吞吐（compare-baselines 分支 bench/openssl_bench.c）；
 // algo 为空表示旧用法（数字参数，默认 sha256），否则按 openssl_bench <algo> <MiB> 调用。
 type subprocessState struct {
 	bin  string
