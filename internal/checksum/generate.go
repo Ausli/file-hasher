@@ -16,6 +16,9 @@ import (
 
 const defaultChunkBytes = 4 << 20
 
+// 批量模式下不超过该大小且不超过一个分块的文件同步内联计算，避免每文件调度开销。
+const inlineSmallFileLimit = 256 << 10
+
 // Failure 是生成/读取某个文件时的失败记录。
 type Failure struct {
 	Path string
@@ -81,42 +84,50 @@ func Generate(opts GenerateOptions) (GenerateResult, error) {
 		exclude = absOut
 	}
 
-	files, err := CollectFiles(opts.Inputs, exclude)
+	entries, err := collectFiles(opts.Inputs, exclude)
 	if err != nil {
 		return GenerateResult{}, err
 	}
-	if len(files) == 0 {
+	if len(entries) == 0 {
 		return GenerateResult{}, errors.New("未找到可计算的文件（输入为空目录，或只有被排除的输出文件）")
 	}
 
-	recorded := make([]string, len(files))
-	for i, abs := range files {
-		rel, rerr := filepath.Rel(baseDir, abs)
+	recorded := make([]string, len(entries))
+	for i, entry := range entries {
+		rel, rerr := filepath.Rel(baseDir, entry.path)
 		if rerr != nil {
-			rel = abs
+			rel = entry.path
 		}
 		recorded[i] = filepath.ToSlash(rel)
 	}
 
-	results := make([][]compute.Result, len(files))
-	errs := make([]error, len(files))
-	sizes := make([]int64, len(files))
-	parallel(len(files), resolveWorkers(opts.Jobs, len(files)), func(i int) {
-		info, err := os.Stat(files[i])
-		if err != nil {
-			errs[i] = err
-			return
+	results := make([][]compute.Result, len(entries))
+	errs := make([]error, len(entries))
+	sizes := make([]int64, len(entries))
+	pool := compute.NewBufferPool()
+	parallel(len(entries), resolveWorkers(opts.Jobs, len(entries)), func(i int) {
+		path := entries[i].path
+		size := entries[i].size
+		if !entries[i].sizeKnown {
+			info, err := os.Stat(path)
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			if !info.Mode().IsRegular() {
+				errs[i] = errors.New("不是普通文件")
+				return
+			}
+			size = info.Size()
 		}
-		if !info.Mode().IsRegular() {
-			errs[i] = errors.New("不是普通文件")
-			return
-		}
-		sizes[i] = info.Size()
+		sizes[i] = size
 		res, err := compute.File(compute.Options{
-			Path:       files[i],
-			FileSize:   info.Size(),
-			Algorithms: algs,
-			ChunkSize:  chunk,
+			Path:        path,
+			FileSize:    size,
+			Algorithms:  algs,
+			ChunkSize:   chunk,
+			Buffers:     pool,
+			InlineLimit: inlineSmallFileLimit,
 		})
 		if err != nil {
 			errs[i] = err
@@ -136,9 +147,9 @@ func Generate(opts GenerateOptions) (GenerateResult, error) {
 	})
 
 	var out GenerateResult
-	for i := range files {
+	for i := range entries {
 		if errs[i] != nil {
-			out.Failures = append(out.Failures, Failure{Path: files[i], Err: errs[i]})
+			out.Failures = append(out.Failures, Failure{Path: entries[i].path, Err: errs[i]})
 			continue
 		}
 		hexByAlgo := make(map[string]string, len(results[i]))
@@ -150,13 +161,13 @@ func Generate(opts GenerateOptions) (GenerateResult, error) {
 		for _, algo := range algs {
 			hex, ok := hexByAlgo[algo]
 			if !ok {
-				out.Failures = append(out.Failures, Failure{Path: files[i], Err: fmt.Errorf("未得到算法 %s 的摘要", algo)})
+				out.Failures = append(out.Failures, Failure{Path: entries[i].path, Err: fmt.Errorf("未得到算法 %s 的摘要", algo)})
 				failed = true
 				break
 			}
 			line, err := FormatLine(algo, hex, recorded[i])
 			if err != nil {
-				out.Failures = append(out.Failures, Failure{Path: files[i], Err: err})
+				out.Failures = append(out.Failures, Failure{Path: entries[i].path, Err: err})
 				failed = true
 				break
 			}
@@ -168,23 +179,30 @@ func Generate(opts GenerateOptions) (GenerateResult, error) {
 		out.TotalBytes += sizes[i]
 		out.Files = append(out.Files, GeneratedFile{
 			Path:    recorded[i],
-			AbsPath: files[i],
+			AbsPath: entries[i].path,
 			Hashes:  hashes,
 		})
 	}
 	return out, nil
 }
 
-// CollectFiles 展开输入列表：文件直接加入，目录递归遍历（不跟随目录内符号链接），
-// 按绝对路径去重并排除 exclude（通常是即将写入的校验文件自身）。
-func CollectFiles(inputs []string, exclude string) ([]string, error) {
+// collectedFile 是展开后的待计算文件；size 在目录枚举/初始 stat 时顺带取得，避免 worker 再 stat。
+type collectedFile struct {
+	path      string
+	size      int64
+	sizeKnown bool
+}
+
+// collectFiles 展开输入列表并顺带记录已知大小：文件直接加入，目录递归遍历
+// （不跟随目录内符号链接），按绝对路径去重并排除 exclude。
+func collectFiles(inputs []string, exclude string) ([]collectedFile, error) {
 	seen := make(map[string]bool)
-	var out []string
+	var out []collectedFile
 	excludeKey := ""
 	if exclude != "" {
 		excludeKey = pathKey(exclude)
 	}
-	add := func(p string) {
+	add := func(p string, size int64, sizeKnown bool) {
 		abs, err := filepath.Abs(p)
 		if err != nil {
 			return
@@ -194,7 +212,7 @@ func CollectFiles(inputs []string, exclude string) ([]string, error) {
 			return
 		}
 		seen[key] = true
-		out = append(out, abs)
+		out = append(out, collectedFile{path: abs, size: size, sizeKnown: sizeKnown})
 	}
 
 	for _, input := range inputs {
@@ -206,7 +224,7 @@ func CollectFiles(inputs []string, exclude string) ([]string, error) {
 			if !info.Mode().IsRegular() {
 				return nil, fmt.Errorf("%s: 不是普通文件或目录", input)
 			}
-			add(input)
+			add(input, info.Size(), true)
 			continue
 		}
 		root := input
@@ -227,12 +245,32 @@ func CollectFiles(inputs []string, exclude string) ([]string, error) {
 			if !d.Type().IsRegular() {
 				return nil
 			}
-			add(p)
+			// Windows 上 DirEntry.Info 直接来自目录枚举缓冲区，不产生额外 syscall；
+			// 其他平台交给 worker 回退到并行 os.Stat。
+			if size, ok := dirEntrySize(d); ok {
+				add(p, size, true)
+			} else {
+				add(p, 0, false)
+			}
 			return nil
 		})
 		if err != nil {
 			return nil, fmt.Errorf("遍历目录 %s 失败: %w", input, err)
 		}
+	}
+	return out, nil
+}
+
+// CollectFiles 展开输入列表：文件直接加入，目录递归遍历（不跟随目录内符号链接），
+// 按绝对路径去重并排除 exclude（通常是即将写入的校验文件自身）。
+func CollectFiles(inputs []string, exclude string) ([]string, error) {
+	entries, err := collectFiles(inputs, exclude)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, len(entries))
+	for i, e := range entries {
+		out[i] = e.path
 	}
 	return out, nil
 }

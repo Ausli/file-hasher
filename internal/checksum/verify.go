@@ -144,6 +144,7 @@ func Verify(opts VerifyOptions) (VerifyResult, error) {
 		errByAlgo map[string]error
 	}
 	outcomes := make([]outcome, len(groups))
+	pool := compute.NewBufferPool()
 	parallel(len(groups), resolveWorkers(opts.Jobs, len(groups)), func(gi int) {
 		g := groups[gi]
 		o := outcome{
@@ -166,10 +167,12 @@ func Verify(opts VerifyOptions) (VerifyResult, error) {
 			return
 		}
 		results, rerr := compute.File(compute.Options{
-			Path:       g.path,
-			FileSize:   info.Size(),
-			Algorithms: g.algorithms,
-			ChunkSize:  chunk,
+			Path:        g.path,
+			FileSize:    info.Size(),
+			Algorithms:  g.algorithms,
+			ChunkSize:   chunk,
+			Buffers:     pool,
+			InlineLimit: inlineSmallFileLimit,
 		})
 		if rerr != nil {
 			o.readErr = rerr

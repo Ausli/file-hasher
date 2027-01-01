@@ -219,6 +219,134 @@ func TestFileProgress(t *testing.T) {
 	}
 }
 
+func TestBufferPoolReuse(t *testing.T) {
+	p := NewBufferPool()
+	b1 := p.get(100_000)
+	if len(b1) != 100_000 || cap(b1) < 100_000 {
+		t.Fatalf("get(100000) len=%d cap=%d", len(b1), cap(b1))
+	}
+	p.put(b1)
+	b2 := p.get(90_000)
+	if len(b2) != 90_000 {
+		t.Fatalf("get(90000) len=%d", len(b2))
+	}
+	if &b1[0] != &b2[0] {
+		t.Error("expected same-size-class buffers to be reused")
+	}
+	p.put(b2)
+
+	// nil 池等价于每次新分配，方法必须可安全调用。
+	var nilPool *BufferPool
+	b3 := nilPool.get(4096)
+	if len(b3) != 4096 {
+		t.Fatalf("nil pool get len=%d", len(b3))
+	}
+	nilPool.put(b3)
+}
+
+func TestFileInline(t *testing.T) {
+	dir := t.TempDir()
+	data := make([]byte, 128<<10)
+	rand.New(rand.NewSource(13)).Read(data)
+	path := filepath.Join(dir, "inline.bin")
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	pool := NewBufferPool()
+	var progressCalls int
+	var progressLast int64
+	res, err := File(Options{
+		Path:        path,
+		FileSize:    int64(len(data)),
+		Algorithms:  []string{"MD5", "SHA256", "SHA512"},
+		ChunkSize:   4 << 20,
+		NewState:    hashing.NewStdState,
+		Buffers:     pool,
+		InlineLimit: 256 << 10,
+		Progress: func(done int64) {
+			progressCalls++
+			progressLast = done
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if progressCalls != 1 || progressLast != int64(len(data)) {
+		t.Fatalf("inline progress calls=%d last=%d", progressCalls, progressLast)
+	}
+	want, err := File(Options{
+		Path:       path,
+		FileSize:   int64(len(data)),
+		Algorithms: []string{"MD5", "SHA256", "SHA512"},
+		ChunkSize:  4 << 20,
+		NewState:   hashing.NewStdState,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != len(want) {
+		t.Fatalf("inline results=%d want=%d", len(res), len(want))
+	}
+	for i := range res {
+		if res[i].Err != nil || res[i].Name != want[i].Name || res[i].Hex != want[i].Hex {
+			t.Errorf("inline result[%d]=%+v want=%+v", i, res[i], want[i])
+		}
+	}
+
+	// 空文件内联路径不读盘也应得到正确空摘要。
+	empty := filepath.Join(dir, "empty.bin")
+	if err := os.WriteFile(empty, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	emptyRes, err := File(Options{
+		Path:        empty,
+		FileSize:    0,
+		Algorithms:  []string{"SHA256"},
+		ChunkSize:   4 << 20,
+		Buffers:     pool,
+		InlineLimit: 256 << 10,
+	})
+	if err != nil || len(emptyRes) != 1 || emptyRes[0].Hex != "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855" {
+		t.Fatalf("inline empty = %+v err=%v", emptyRes, err)
+	}
+}
+
+func TestFileInlineFailingWorker(t *testing.T) {
+	dir := t.TempDir()
+	data := make([]byte, 64<<10)
+	rand.New(rand.NewSource(14)).Read(data)
+	path := filepath.Join(dir, "fail.bin")
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(data)
+	want := strings.ToUpper(hex.EncodeToString(sum[:]))
+	res, err := File(Options{
+		Path:        path,
+		FileSize:    int64(len(data)),
+		Algorithms:  []string{"FAIL1", "OK"},
+		ChunkSize:   4 << 20,
+		Buffers:     NewBufferPool(),
+		InlineLimit: 256 << 10,
+		NewState: func(name string) (hashing.State, error) {
+			if name == "FAIL1" {
+				return &failingState{failAt: 1, h: sha256.New()}, nil
+			}
+			return &testStdState{sha256.New()}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != 2 || res[0].Err == nil {
+		t.Fatalf("inline failing results = %+v", res)
+	}
+	if res[1].Err != nil || res[1].Hex != want {
+		t.Fatalf("inline OK = %+v, want %s", res[1], want)
+	}
+}
+
 func TestReadBufferPlan(t *testing.T) {
 	const chunk = 4 << 20
 	cases := []struct {
@@ -516,6 +644,7 @@ func TestFileConcurrent(t *testing.T) {
 	}
 
 	chunks := []int{64, 1000, 4096, 64 << 10, 1 << 20}
+	pool := NewBufferPool()
 	var wg sync.WaitGroup
 	errCh := make(chan string, 128)
 	for g := 0; g < 8; g++ {
@@ -534,6 +663,7 @@ func TestFileConcurrent(t *testing.T) {
 					Algorithms: algs,
 					ChunkSize:  chunk,
 					NewState:   factory,
+					Buffers:    pool,
 				})
 				if err != nil {
 					errCh <- fmt.Sprintf("g=%d i=%d err=%v", g, i, err)

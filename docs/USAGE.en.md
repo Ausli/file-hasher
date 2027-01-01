@@ -113,7 +113,7 @@ file-hasher -g dist/ -a MD5,SHA256,SHA512 -o CHECKSUMS
 - `-o` writes UTF-8 + LF (on Windows prefer `-o`: PowerShell's `>` writes UTF-16LE by default; our verifier reads UTF-16 BOM files, but other tools may not).
 - Directory traversal does not follow symlinks; the `-o` output file is excluded even when it sits inside a traversed directory.
 - If any file fails to read or format, no output file is written or overwritten; errors go to stderr and the exit code is 1.
-- Multiple files are hashed concurrently (default `min(CPU cores, 8)`, adjustable with `-j`); inside each file the pipeline remains one reader + one worker per algorithm.
+- Multiple files are hashed concurrently (default `min(CPU cores, 8)`, adjustable with `-j`); small files (≤256 KiB and fitting in one chunk) are read and hashed inline on the file worker, larger files keep one reader + one worker per algorithm, and batch tasks share size-classed reusable read buffers.
 - `-g` to stdout does not pause in a terminal; writing `-o` keeps the usual terminal pause unless `-nopause` is given.
 
 ### Verify against a checksum file (`-c`)

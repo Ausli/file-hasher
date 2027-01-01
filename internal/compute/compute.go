@@ -10,8 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/bits"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/Ausli/file-hasher/internal/hashing"
@@ -24,6 +26,57 @@ type Result struct {
 	Err  error
 }
 
+// BufferPool 复用 compute.File 的读缓冲，减少批量文件计算时的分配与 GC。
+// 用 NewBufferPool 创建，可在多个并发 File 调用间共享（并发安全）；
+// 大小按 2 的幂分档复用，返回的缓冲不清零。nil 表示不复用（每次新分配）。
+type BufferPool struct {
+	mu   sync.Mutex
+	free map[int][][]byte
+}
+
+// NewBufferPool 创建读缓冲池。
+func NewBufferPool() *BufferPool {
+	return &BufferPool{free: make(map[int][][]byte)}
+}
+
+const minBufferClass = 4 << 10
+
+// bufferClass 把请求大小向上取整到 2 的幂（最小 4 KiB），让相近大小的文件共用一档。
+func bufferClass(size int) int {
+	if size <= minBufferClass {
+		return minBufferClass
+	}
+	return 1 << bits.Len(uint(size-1))
+}
+
+func (p *BufferPool) get(size int) []byte {
+	if p == nil {
+		return make([]byte, size)
+	}
+	class := bufferClass(size)
+	p.mu.Lock()
+	list := p.free[class]
+	if len(list) == 0 {
+		p.mu.Unlock()
+		return make([]byte, size, class)
+	}
+	buf := list[len(list)-1]
+	p.free[class] = list[:len(list)-1]
+	p.mu.Unlock()
+	return buf[:size]
+}
+
+func (p *BufferPool) put(buf []byte) {
+	if p == nil || cap(buf) == 0 {
+		return
+	}
+	full := buf[:cap(buf)]
+	class := cap(full)
+	p.mu.Lock()
+	p.free[class] = append(p.free[class], full)
+	p.mu.Unlock()
+}
+
 // Options 是 File 的参数。
 type Options struct {
 	Path       string
@@ -34,6 +87,11 @@ type Options struct {
 	NewState func(name string) (hashing.State, error)
 	// Progress 可选：累计已读字节数回调，每读到一个分块在读线程同步调用一次。
 	Progress func(done int64)
+	// Buffers 可选：复用读缓冲；nil 时每次调用新分配。
+	Buffers *BufferPool
+	// InlineLimit > 0 且文件大小已知、不超过该值且不超过一个分块时，
+	// 在调用方 goroutine 内同步读入并串行计算全部算法，避免每文件创建 goroutine/通道。
+	InlineLimit int
 }
 
 type worker struct {
@@ -119,12 +177,17 @@ func File(opts Options) ([]Result, error) {
 		states = append(states, st)
 	}
 
+	// 小文件同步快路径：避免每文件创建 goroutine/通道与额外 EOF 读取的调度开销。
+	if opts.InlineLimit > 0 && opts.FileSize >= 0 && opts.FileSize <= int64(opts.InlineLimit) && opts.FileSize <= int64(opts.ChunkSize) {
+		return fileInline(f, opts, states)
+	}
+
 	// 读缓冲池：默认 4 块（通道容量 2 + 正在处理 1 + 正在读 1，读线程不会因为缺缓冲而空等）；
 	// 已知 FileSize 时按需裁剪块大小与块数。
 	bufSize, bufCount := readBufferPlan(opts.FileSize, opts.ChunkSize)
 	freeBufs := make(chan *chunkBuf, bufCount)
 	for i := 0; i < bufCount; i++ {
-		freeBufs <- &chunkBuf{buf: make([]byte, bufSize)}
+		freeBufs <- &chunkBuf{buf: opts.Buffers.get(bufSize)}
 	}
 
 	workers := make([]*worker, 0, len(opts.Algorithms))
@@ -196,6 +259,54 @@ func File(opts Options) ([]Result, error) {
 	for _, w := range workers {
 		<-w.done
 		results = append(results, w.res)
+	}
+	if opts.Buffers != nil {
+		for i := 0; i < bufCount; i++ {
+			cb := <-freeBufs
+			opts.Buffers.put(cb.buf)
+		}
+	}
+	return results, readErr
+}
+
+// fileInline 在调用方 goroutine 内同步读入已确定大小的单个小文件，并串行计算全部算法。
+// 调用时 opts.FileSize 已保证落在 [0, min(InlineLimit, ChunkSize)]；states 归本函数负责关闭。
+func fileInline(f *os.File, opts Options, states []hashing.State) ([]Result, error) {
+	defer func() {
+		for _, st := range states {
+			st.Close()
+		}
+	}()
+	size := int(opts.FileSize)
+	bufSize := size
+	if bufSize < 1 {
+		bufSize = 1
+	}
+	buf := opts.Buffers.get(bufSize)
+	defer opts.Buffers.put(buf)
+
+	n, err := io.ReadFull(f, buf[:size])
+	var readErr error
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		readErr = err
+	}
+	if n > 0 && opts.Progress != nil {
+		opts.Progress(int64(n))
+	}
+	results := make([]Result, 0, len(opts.Algorithms))
+	for i, name := range opts.Algorithms {
+		r := Result{Name: name}
+		if werr := states[i].Write(buf[:n]); werr != nil {
+			r.Err = werr
+		} else {
+			sum := states[i].Sum()
+			if len(sum) == 0 {
+				r.Err = errors.New("计算失败")
+			} else {
+				r.Hex = strings.ToUpper(hex.EncodeToString(sum))
+			}
+		}
+		results = append(results, r)
 	}
 	return results, readErr
 }
