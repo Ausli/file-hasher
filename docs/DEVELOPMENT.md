@@ -210,6 +210,7 @@ go test -tags benchsha256 -run '^$' -bench '^BenchmarkCLI$' -benchtime=10x -v .
 
 - 测试 job 通过 `if: !startsWith(github.ref, 'refs/tags/v')` 在 tag 上跳过（测试已在 `main` 上跑过），只执行发布构建
 - `build-windows` 构建 Windows 产物后，`prerelease-windows` 先发布 **pre-release**（仅含 Windows 版本），即使其余平台构建排队 / 失败也能先拿到可用版本
+- `release` 通过 `needs` 等待 `prerelease-windows` 结束，两个 job 串行执行，不会并发创建/删除同一个 GitHub Release（避免 `tag_name already exists` 竞态）；`prerelease-windows` 检测到正式 Release 已存在时直接跳过，绝不用预发布覆盖正式版；`release` 的条件只要求 `build-windows` 与 `build` 成功（预发布失败不阻塞正式版）
 - 全部 5 个平台产物构建全部通过后（测试含 race / purego / GOAMD64 / QEMU / fuzz 在推 `main` / PR 时运行），`release` 自动打包（Windows `.zip`，Linux / macOS `.tar.gz`，均附 README / README.en.md / LICENSE / NOTICE / APACHE-LICENSE-2.0.txt）、生成 `SHA256SUMS`，并用完整正式版**覆盖**之前的 pre-release
 
 ## 许可证与第三方代码
