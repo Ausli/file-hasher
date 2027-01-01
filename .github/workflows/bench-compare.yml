@@ -6,7 +6,7 @@ name: Bench Compare
 # - openhashtab job（Windows）：同机交替对比 OpenHashTab HashEngineBenchmark（归档在 compare-baselines 分支），
 #   并用 tools/benchcompare/upperbound 测同机纯内存哈希理论上界。
 # - report job：合并为 JSON 与 README 表格片段，写入 bench-results 分支 release-<version>/，并上传 artifact。
-# - 每行带 ratio_ci_low/high（单次运行内逐轮配对 bootstrap 的 95% CI）：benchtable 渲染为“± CI 半宽”，
+# - 每行带 ratio_ci_low/high（单次运行内逐轮配对 bootstrap 的 95% CI）：benchtable 渲染为“点估计% [CI 下限–上限]”，
 #   CI 跨过 100% 时标“≈”；比值依赖 CPU 微架构 / 虚拟化拓扑，表题与脚注标注 runner CPU。
 # - 交叉验证：可顺序多次触发（每次分配新的 runner/CPU；bench-results 提交历史保留每份报告），
 #   按 CPU 对比同一场景的比值范围，不要把不同 CPU 的数字当成同一个常数。

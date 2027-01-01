@@ -114,8 +114,8 @@ func TestRenderBlockCI(t *testing.T) {
 	zh := RenderBlock(report, "zh")
 	for _, want := range []string{
 		"**核心哈希（AVX2 路径，对比 OpenSSL 1.0；CPU-X）**",
-		"| SHA-256 | 100 MB/s | 100 MB/s | ≈ 100% ± 0.2 |",
-		"| SHA-512 | 98 MB/s | 100 MB/s | 98% ± 0.5 |",
+		"| SHA-256 | 100 MB/s | 100 MB/s | ≈ 100.0% [99.8–100.2] |",
+		"| SHA-512 | 98 MB/s | 100 MB/s | 98.0% [97.5–98.5] |",
 	} {
 		if !strings.Contains(zh, want) {
 			t.Errorf("zh CI block missing %q\n%s", want, zh)
@@ -124,8 +124,8 @@ func TestRenderBlockCI(t *testing.T) {
 	en := RenderBlock(report, "en")
 	for _, want := range []string{
 		"**Core hashing (AVX2 path vs OpenSSL 1.0; CPU-X)**",
-		"| SHA-256 | 100 MB/s | 100 MB/s | ≈ 100% ± 0.2 |",
-		"| SHA-512 | 98 MB/s | 100 MB/s | 98% ± 0.5 |",
+		"| SHA-256 | 100 MB/s | 100 MB/s | ≈ 100.0% [99.8–100.2] |",
+		"| SHA-512 | 98 MB/s | 100 MB/s | 98.0% [97.5–98.5] |",
 	} {
 		if !strings.Contains(en, want) {
 			t.Errorf("en CI block missing %q\n%s", want, en)
@@ -179,7 +179,7 @@ func TestRenderBlock(t *testing.T) {
 		"OpenHashTab 2a44515",
 		"理论上界：同机同实现纯内存哈希上限",
 		"8 线程纯内存吞吐",
-		"± 为单次运行内逐轮配对 bootstrap 的 95% 置信区间半宽",
+		"方括号内的 95% 置信区间",
 		"≈ 表示该区间跨过 100%",
 		"比值随 CPU 微架构与虚拟化拓扑变化",
 	} {
@@ -195,7 +195,7 @@ func TestRenderBlock(t *testing.T) {
 		"| Single 1 GiB · SHA-256 | 445 MB/s | 440 MB/s | 99% | 383 MB/s | 86% | 115% |",
 		"no SHA-NI",
 		"8-thread pure-memory throughput",
-		"± is the half-width of the 95% confidence interval",
+		"bracketed 95% confidence interval",
 		"do not treat them as hardware-independent constants",
 	} {
 		if !strings.Contains(en, want) {

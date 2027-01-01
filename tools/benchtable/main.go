@@ -727,9 +727,9 @@ func cpuTag(env Environment, zh bool) string {
 // 并明确同机比值并非“硬件无关”（跨 CPU 微架构 / 虚拟化拓扑仍可能有系统差异）。
 func ratioLegend(zh bool) string {
 	if zh {
-		return "「相对」列以对比对象为 100%，± 为单次运行内逐轮配对 bootstrap 的 95% 置信区间半宽（百分点），≈ 表示该区间跨过 100%（本次运行内差异不显著）；跨运行/跨主机差异可能超出该区间，且比值随 CPU 微架构与虚拟化拓扑变化（表题标注本次测量的 CPU，跨 CPU 可差数个百分点、端到端可差十余个百分点），请勿视为跨硬件常数；核心哈希为单线程纯内存 AVX2 微基准（CPU 支持 SHA-NI 时仍强制走 AVX2），端到端为生产调度路径且来自共享 runner；绝对值请勿跨表比较，仅供参考。完整数据见 [开发与实现细节](docs/DEVELOPMENT.md#性能)。"
+		return "「相对」列以对比对象为 100%，显示点估计与方括号内的 95% 置信区间（单次运行内逐轮配对 bootstrap），≈ 表示该区间跨过 100%（本次运行内差异不显著）；跨运行/跨主机差异可能超出该区间，且比值随 CPU 微架构与虚拟化拓扑变化（表题标注本次测量的 CPU，跨 CPU 可差数个百分点、端到端可差十余个百分点），请勿视为跨硬件常数；核心哈希为单线程纯内存 AVX2 微基准（CPU 支持 SHA-NI 时仍强制走 AVX2），端到端为生产调度路径且来自共享 runner；绝对值请勿跨表比较，仅供参考。完整数据见 [开发与实现细节](docs/DEVELOPMENT.md#性能)。"
 	}
-	return "In the Relative column the peer counts as 100%; ± is the half-width of the 95% confidence interval from a paired-round bootstrap within this single run (percentage points), and ≈ marks intervals that cross 100% (not significant within this run). Run-to-run or host-level differences may exceed that interval, and ratios change with CPU microarchitecture and virtualization topology (each table title names the CPU used; cross-CPU shifts can reach several percentage points for core hashing and 10+ percentage points end-to-end), so do not treat them as hardware-independent constants. Core hashing is a single-thread pure-memory AVX2 microbenchmark (AVX2 is forced even when SHA-NI is present); end-to-end uses the production dispatch path on shared runners; do not compare absolute MB/s across tables — values are for reference only. Full data in [DEVELOPMENT.md](docs/DEVELOPMENT.md#性能)."
+	return "In the Relative column the peer counts as 100%; each cell shows the point estimate followed by the bracketed 95% confidence interval from a paired-round bootstrap within this single run, and ≈ marks intervals that cross 100% (not significant within this run). Run-to-run or host-level differences may exceed that interval, and ratios change with CPU microarchitecture and virtualization topology (each table title names the CPU used; cross-CPU shifts can reach several percentage points for core hashing and 10+ percentage points end-to-end), so do not treat them as hardware-independent constants. Core hashing is a single-thread pure-memory AVX2 microbenchmark (AVX2 is forced even when SHA-NI is present); end-to-end uses the production dispatch path on shared runners; do not compare absolute MB/s across tables — values are for reference only. Full data in [DEVELOPMENT.md](docs/DEVELOPMENT.md#性能)."
 }
 
 func shaNote(env Environment, zh bool) string {
@@ -817,30 +817,30 @@ func fmtPct(r float64) string {
 	return fmt.Sprintf("%.0f%%", math.Round(r*100))
 }
 
-// fmtRelative 渲染「相对」列：有 95% CI 时为“97% ± 0.2”，CI 跨过 100% 时前置 ≈；
+// fmtRelative 渲染「相对」列：有 95% CI 时显示“97.2% [96.9–98.4]”（点估计 + 方括号内的 CI，
+// 窄区间保留 1 位小数避免核心哈希被取整成同一数字），CI 跨过 100% 时前置 ≈；
 // 旧报告没有 CI 字段时退回纯百分比。
 func fmtRelative(row Row) string {
 	ratio := rowRatio(row)
 	if row.RatioCILow <= 0 || row.RatioCIHigh <= 0 {
 		return fmtPct(ratio)
 	}
-	half := (row.RatioCIHigh - row.RatioCILow) / 2 * 100
-	cell := fmtPct(ratio) + " ± " + fmtPP(half)
+	decimals := 0
+	if (row.RatioCIHigh-row.RatioCILow)*100 < 2 {
+		decimals = 1
+	}
+	cell := fmt.Sprintf("%s%% [%s–%s]",
+		fmtPctValue(ratio, decimals),
+		fmtPctValue(row.RatioCILow, decimals),
+		fmtPctValue(row.RatioCIHigh, decimals))
 	if row.RatioCILow <= 1 && row.RatioCIHigh >= 1 {
 		return "≈ " + cell
 	}
 	return cell
 }
 
-func fmtPP(v float64) string {
-	switch {
-	case v < 0.05:
-		return "<0.1"
-	case v < 1:
-		return fmt.Sprintf("%.1f", v)
-	default:
-		return fmt.Sprintf("%.0f", v)
-	}
+func fmtPctValue(ratio float64, decimals int) string {
+	return fmt.Sprintf("%.*f", decimals, ratio*100)
 }
 
 func updateReadme(path, block string) error {
