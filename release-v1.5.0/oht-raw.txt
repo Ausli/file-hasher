@@ -1,56 +1,64 @@
 ===== file-hasher vs OpenHashTab HashEngineBenchmark =====
-CPU=AMD EPYC 7763 64-Core Processor logical=4 rounds=5  (warm cache, alternating order)
+CPU=AMD EPYC 9V74 80-Core Processor logical=4 rounds=9  (warm cache, alternating order)
 OpenHashTab commit: 2a44515 (archived HashEngineBenchmark.exe)
 
 Preparing datasets under D:\a\_temp\fh-bench-compare\data ...
 Generating checksum list D:\a\_temp\fh-bench-compare\lists\many-triple.txt ...
 Generating checksum list D:\a\_temp\fh-bench-compare\lists\small-triple.txt ...
 
-[single-sha256] dataset=1024MB  OHT algorithms=SHA-256
-  OpenHashTab : median=1,462.7 MB/s
-  file-hasher : internal median=1,422.2 MB/s  wall median=1,387.4 MB/s  FH/OHT internal=97.2% wall=94.9%
-  OHT runs: 1,445.0 1,462.7 1,456.0 1,468.1 1,467.9
-  FH internal runs: 1,422.2 1,422.2 1,422.2 1,422.2 1,422.2
+[single-sha256] dataset=1024MB  OHT algorithms=SHA-256  repeat=1  warm window=0.62s
+  OpenHashTab : median=1,679.4 MB/s
+  file-hasher : internal median=1,651.6 MB/s  wall median=1,604.1 MB/s  FH/OHT internal=98.3% wall=95.5%
+  ratio 95% CI: 98.1% .. 98.4%
+  OHT runs: 1,678.6 1,679.8 1,679.4 1,681.5 1,615.8 1,681.6 1,678.1 1,679.7 1,678.4
+  FH internal runs: 1,654.3 1,651.6 1,651.6 1,649.0 1,651.6 1,646.3 1,651.6 1,651.6 1,646.3
 
-[single-triple] dataset=1024MB  OHT algorithms=MD5,SHA-256,SHA-512
-  OpenHashTab : median=416.1 MB/s
-  file-hasher : internal median=512.0 MB/s  wall median=506.2 MB/s  FH/OHT internal=123.0% wall=121.6%
-  OHT runs: 457.1 416.1 438.7 413.9 389.0
-  FH internal runs: 605.9 459.2 512.0 556.5 478.5
+[single-triple] dataset=1024MB  OHT algorithms=MD5,SHA-256,SHA-512  repeat=1  warm window=1.47s
+  OpenHashTab : median=521.4 MB/s
+  file-hasher : internal median=699.0 MB/s  wall median=690.2 MB/s  FH/OHT internal=134.1% wall=132.4%
+  ratio 95% CI: 128.9% .. 137.0%
+  OHT runs: 522.5 533.4 520.1 524.1 520.5 521.4 507.6 517.3 531.6
+  FH internal runs: 671.9 698.0 699.9 673.7 717.1 696.6 699.0 710.6 715.6
 
-[many-sha256-g] dataset=1024MB  OHT algorithms=SHA-256
-  OpenHashTab : median=3,227.1 MB/s
-  file-hasher : internal median=3,792.6 MB/s  wall median=3,544.5 MB/s  FH/OHT internal=117.5% wall=109.8%
-  OHT runs: 2,262.1 3,548.6 3,267.1 3,227.1 3,004.0
-  FH internal runs: 2,178.7 2,560.0 3,792.6 3,792.6 4,266.7
+[many-sha256-g] dataset=1024MB  OHT algorithms=SHA-256  repeat=5  warm window=0.21s
+  OpenHashTab : median=4,764.6 MB/s
+  file-hasher : internal median=5,059.3 MB/s  wall median=4,653.6 MB/s  FH/OHT internal=106.2% wall=97.7%
+  ratio 95% CI: 105.1% .. 106.5%
+  OHT runs: 4,760.8 4,712.3 4,774.9 4,789.1 4,707.3 4,758.6 4,777.6 4,764.6 4,766.8
+  FH internal runs: 5,064.3 5,014.7 5,059.3 5,024.5 5,069.3 5,094.5 5,069.3 5,009.8 4,970.9
 
-[many-triple-g] dataset=1024MB  OHT algorithms=MD5,SHA-256,SHA-512
-  OpenHashTab : median=609.1 MB/s
-  file-hasher : internal median=787.7 MB/s  wall median=772.5 MB/s  FH/OHT internal=129.3% wall=126.8%
-  OHT runs: 594.6 609.9 606.9 611.4 609.1
-  FH internal runs: 764.2 787.7 787.7 781.7 787.7
+[many-triple-g] dataset=1024MB  OHT algorithms=MD5,SHA-256,SHA-512  repeat=1  warm window=1.13s
+  OpenHashTab : median=700.9 MB/s
+  file-hasher : internal median=908.6 MB/s  wall median=894.3 MB/s  FH/OHT internal=129.6% wall=127.6%
+  ratio 95% CI: 129.2% .. 130.1%
+  OHT runs: 702.0 703.5 698.9 695.6 700.9 704.8 702.0 699.7 700.8
+  FH internal runs: 903.0 907.0 908.6 908.6 911.0 913.5 910.2 907.0 915.1
 
-[many-triple-c] dataset=1024MB  OHT algorithms=MD5,SHA-256,SHA-512
-  OpenHashTab : median=614.0 MB/s
-  file-hasher : internal median=775.8 MB/s  wall median=764.8 MB/s  FH/OHT internal=126.3% wall=124.6%
-  OHT runs: 615.1 610.8 615.5 603.9 614.0
-  FH internal runs: 781.7 775.8 775.8 781.7 769.9
+[many-triple-c] dataset=1024MB  OHT algorithms=MD5,SHA-256,SHA-512  repeat=1  warm window=1.13s
+  OpenHashTab : median=700.8 MB/s
+  file-hasher : internal median=907.0 MB/s  wall median=893.0 MB/s  FH/OHT internal=129.4% wall=127.4%
+  ratio 95% CI: 128.8% .. 130.4%
+  OHT runs: 696.7 696.9 698.2 704.0 704.2 700.8 701.8 696.1 707.1
+  FH internal runs: 907.0 909.4 904.6 903.8 908.6 909.4 907.0 904.6 908.6
 
-[small-sha256-g] dataset=256MB  OHT algorithms=SHA-256
-  OpenHashTab : median=2,091.0 MB/s
-  file-hasher : internal median=2,560.0 MB/s  wall median=2,195.5 MB/s  FH/OHT internal=122.4% wall=105.0%
-  OHT runs: 2,250.8 2,091.0 2,070.6 2,066.9 2,155.9
-  FH internal runs: 2,560.0 2,844.4 2,560.0 2,844.4 2,560.0
+[small-sha256-g] dataset=256MB  OHT algorithms=SHA-256  repeat=12  warm window=0.08s
+  OpenHashTab : median=2,656.4 MB/s
+  file-hasher : internal median=3,216.8 MB/s  wall median=2,626.0 MB/s  FH/OHT internal=121.1% wall=98.9%
+  ratio 95% CI: 120.3% .. 122.4%
+  OHT runs: 2,634.0 2,638.9 2,584.8 2,664.2 2,666.1 2,634.0 2,656.4 2,658.9 2,671.1
+  FH internal runs: 3,216.8 3,223.5 3,223.5 3,186.7 3,206.7 3,257.7 3,206.7 3,183.4 3,226.9
 
-[small-triple-g] dataset=256MB  OHT algorithms=MD5,SHA-256,SHA-512
-  OpenHashTab : median=548.6 MB/s
-  file-hasher : internal median=691.9 MB/s  wall median=648.3 MB/s  FH/OHT internal=126.1% wall=118.2%
-  OHT runs: 547.3 555.7 541.3 572.1 548.6
-  FH internal runs: 673.7 711.1 673.7 691.9 691.9
+[small-triple-g] dataset=256MB  OHT algorithms=MD5,SHA-256,SHA-512  repeat=4  warm window=0.32s
+  OpenHashTab : median=628.4 MB/s
+  file-hasher : internal median=786.5 MB/s  wall median=744.6 MB/s  FH/OHT internal=125.2% wall=118.5%
+  ratio 95% CI: 124.4% .. 125.4%
+  OHT runs: 630.3 627.3 616.5 628.4 628.4 631.4 633.3 632.9 628.1
+  FH internal runs: 786.5 782.9 792.6 782.3 785.9 786.5 785.3 787.7 787.7
 
-[small-triple-c] dataset=256MB  OHT algorithms=MD5,SHA-256,SHA-512
-  OpenHashTab : median=556.8 MB/s
-  file-hasher : internal median=609.5 MB/s  wall median=572.5 MB/s  FH/OHT internal=109.5% wall=102.8%
-  OHT runs: 557.9 552.8 556.8 556.8 553.3
-  FH internal runs: 609.5 595.3 581.8 609.5 624.4
+[small-triple-c] dataset=256MB  OHT algorithms=MD5,SHA-256,SHA-512  repeat=3  warm window=0.39s
+  OpenHashTab : median=629.7 MB/s
+  file-hasher : internal median=680.9 MB/s  wall median=649.9 MB/s  FH/OHT internal=108.1% wall=103.2%
+  ratio 95% CI: 107.3% .. 109.1%
+  OHT runs: 633.5 625.4 629.7 626.5 629.7 628.9 629.7 626.1 630.0
+  FH internal runs: 687.6 680.9 675.5 677.8 685.7 686.3 670.7 677.8 692.5
 
