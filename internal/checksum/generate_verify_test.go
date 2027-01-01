@@ -346,3 +346,60 @@ func TestVerifyEmptyAndInvalidOnly(t *testing.T) {
 		t.Fatal("expected error for missing checksum file")
 	}
 }
+
+// 符号链接目录（macOS 的 /var → /private/var）曾导致基准目录与条目路径表示不一致：
+// 清单写出 ../../ 开头的错误相对路径，且旧输出文件不会被排除。
+func TestGenerateSymlinkedPathsNormalized(t *testing.T) {
+	// 输入用真实目录、输出路径经符号链接目录。
+	realDir := t.TempDir()
+	writeTestFile(t, filepath.Join(realDir, "a.txt"), helloText)
+	writeTestFile(t, filepath.Join(realDir, "SHA256SUMS"), "stale\n")
+	linkOut := filepath.Join(t.TempDir(), "out")
+	if err := os.Symlink(realDir, linkOut); err != nil {
+		t.Skipf("当前环境无法创建符号链接: %v", err)
+	}
+
+	res, err := Generate(GenerateOptions{
+		Inputs:     []string{realDir},
+		OutputPath: filepath.Join(linkOut, "SHA256SUMS"),
+		Algorithms: []string{"SHA256"},
+		ChunkBytes: 1 << 20,
+		Jobs:       2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Failures) != 0 || len(res.Files) != 1 {
+		t.Fatalf("files = %+v, failures = %+v", res.Files, res.Failures)
+	}
+	if res.Files[0].Path != "a.txt" {
+		t.Fatalf("path = %q, want a.txt", res.Files[0].Path)
+	}
+	if got := res.Files[0].Hashes[0].Line; got != strings.ToLower(sha256Hello)+"  a.txt" {
+		t.Fatalf("line = %q", got)
+	}
+
+	// 反向：输入目录经符号链接、输出路径用真实目录。
+	realDir2 := t.TempDir()
+	writeTestFile(t, filepath.Join(realDir2, "b.txt"), helloText)
+	linkIn := filepath.Join(t.TempDir(), "in")
+	if err := os.Symlink(realDir2, linkIn); err != nil {
+		t.Skipf("当前环境无法创建符号链接: %v", err)
+	}
+	res, err = Generate(GenerateOptions{
+		Inputs:     []string{linkIn},
+		OutputPath: filepath.Join(realDir2, "SHA256SUMS"),
+		Algorithms: []string{"SHA256"},
+		ChunkBytes: 1 << 20,
+		Jobs:       2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Failures) != 0 || len(res.Files) != 1 {
+		t.Fatalf("symlink input files = %+v, failures = %+v", res.Files, res.Failures)
+	}
+	if res.Files[0].Path != "b.txt" {
+		t.Fatalf("symlink input path = %q, want b.txt", res.Files[0].Path)
+	}
+}

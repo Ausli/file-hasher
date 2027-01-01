@@ -73,15 +73,17 @@ func Generate(opts GenerateOptions) (GenerateResult, error) {
 	if err != nil {
 		return GenerateResult{}, err
 	}
-	baseDir := cwd
+	// 基准目录与条目路径必须统一到真实路径表示：macOS 的 /var → /private/var、
+	// Windows 的 8.3 短名（RUNNER~1）与长名混用会让 filepath.Rel 算出假的 ../.. 相对路径。
+	baseDir := evalPath(cwd)
 	exclude := ""
 	if opts.OutputPath != "" {
 		absOut, err := filepath.Abs(opts.OutputPath)
 		if err != nil {
 			return GenerateResult{}, err
 		}
-		baseDir = filepath.Dir(absOut)
-		exclude = absOut
+		baseDir = evalPath(filepath.Dir(absOut))
+		exclude = filepath.Join(baseDir, filepath.Base(absOut))
 	}
 
 	entries, err := collectFiles(opts.Inputs, exclude)
@@ -224,12 +226,17 @@ func collectFiles(inputs []string, exclude string) ([]collectedFile, error) {
 			if !info.Mode().IsRegular() {
 				return nil, fmt.Errorf("%s: 不是普通文件或目录", input)
 			}
-			add(input, info.Size(), true)
+			add(canonicalFile(input), info.Size(), true)
 			continue
 		}
+		// 目录输入先解析真实路径（输入目录本身可能是符号链接或 8.3 短名），
+		// WalkDir 产出的路径因此与 baseDir 同为真实路径，无需逐文件解析。
 		root := input
 		if resolved, rerr := filepath.EvalSymlinks(input); rerr == nil {
 			root = resolved
+		}
+		if absRoot, aerr := filepath.Abs(root); aerr == nil {
+			root = absRoot
 		}
 		err = filepath.WalkDir(root, func(p string, d fs.DirEntry, werr error) error {
 			if werr != nil {
@@ -281,6 +288,30 @@ func pathKey(p string) string {
 		return strings.ToLower(p)
 	}
 	return p
+}
+
+// evalPath 返回路径的真实形式（解开符号链接与 Windows 8.3 短名）；
+// 路径尚不存在或解析失败时退回 Clean 后的字面路径。
+func evalPath(p string) string {
+	if resolved, err := filepath.EvalSymlinks(p); err == nil {
+		return resolved
+	}
+	return filepath.Clean(p)
+}
+
+// canonicalFile 返回文件的规范化绝对路径：只把父目录解析为真实路径，保留最后一段文件名。
+// 这样文件输入（可能是符号链接或短名目录下的文件）与目录遍历结果、baseDir 处于
+// 同一路径表示，既能正确去重，也能算出真正的相对路径。
+func canonicalFile(p string) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return filepath.Clean(p)
+	}
+	dir := filepath.Dir(abs)
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
+	return filepath.Join(dir, filepath.Base(abs))
 }
 
 func resolveWorkers(requested, tasks int) int {
