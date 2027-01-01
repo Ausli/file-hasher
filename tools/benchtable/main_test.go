@@ -114,8 +114,8 @@ func TestRenderBlockCI(t *testing.T) {
 	zh := RenderBlock(report, "zh")
 	for _, want := range []string{
 		"**核心哈希（AVX2 路径，对比 OpenSSL 1.0；CPU-X）**",
-		"| SHA-256 | 100 MB/s | 100 MB/s | ≈ 100.0% [99.8–100.2] |",
-		"| SHA-512 | 98 MB/s | 100 MB/s | 98.0% [97.5–98.5] |",
+		"| SHA-256 | 100 MB/s | 100 MB/s | ≈100.0% | 99.8–100.2 |",
+		"| SHA-512 | 98 MB/s | 100 MB/s | 98.0% | 97.5–98.5 |",
 	} {
 		if !strings.Contains(zh, want) {
 			t.Errorf("zh CI block missing %q\n%s", want, zh)
@@ -124,8 +124,8 @@ func TestRenderBlockCI(t *testing.T) {
 	en := RenderBlock(report, "en")
 	for _, want := range []string{
 		"**Core hashing (AVX2 path vs OpenSSL 1.0; CPU-X)**",
-		"| SHA-256 | 100 MB/s | 100 MB/s | ≈ 100.0% [99.8–100.2] |",
-		"| SHA-512 | 98 MB/s | 100 MB/s | 98.0% [97.5–98.5] |",
+		"| SHA-256 | 100 MB/s | 100 MB/s | ≈100.0% | 99.8–100.2 |",
+		"| SHA-512 | 98 MB/s | 100 MB/s | 98.0% | 97.5–98.5 |",
 	} {
 		if !strings.Contains(en, want) {
 			t.Errorf("en CI block missing %q\n%s", want, en)
@@ -170,18 +170,19 @@ func TestRenderBlock(t *testing.T) {
 	zh := RenderBlock(report, "zh")
 	for _, want := range []string{
 		"**核心哈希（AVX2 路径，对比 OpenSSL 4.1.1；i5-9300H）**",
-		"| SHA-256 | 431 MB/s | 455 MB/s | 97% |",
-		"| SHA-512 | 652 MB/s | 677 MB/s | 97% |",
-		"| 单文件 1 GiB · SHA-256 | 445 MB/s | 440 MB/s | 99% | 383 MB/s | 86% | 115% |",
-		"| 小文件 256 MiB · 三算法 `-c` | 867 MB/s | 569 MB/s | 66% | 601 MB/s | 69% | 95% |",
+		"| 算法 | file-hasher | OpenSSL 4.1.1 | 相对 | 95% CI |",
+		"| SHA-256 | 431 MB/s | 455 MB/s | 97% | — |",
+		"| SHA-512 | 652 MB/s | 677 MB/s | 97% | — |",
+		"| 单文件 1 GiB · SHA-256 | 445 MB/s | 440 MB/s (99%) | 383 MB/s (86%) | 115% | — |",
+		"| 小文件 256 MiB · 三算法 `-c` | 867 MB/s | 569 MB/s (66%) | 601 MB/s (69%) | 95% | — |",
 		"测量于 2027-01-01",
 		"无 SHA-NI",
 		"OpenHashTab 2a44515",
-		"理论上界：同机同实现纯内存哈希上限",
-		"8 线程纯内存吞吐",
-		"方括号内的 95% 置信区间",
-		"≈ 表示该区间跨过 100%",
-		"比值随 CPU 微架构与虚拟化拓扑变化",
+		"上界=同机同实现纯内存极限",
+		"多文件取 8 线程；忽略 I/O、调度、清单与启动",
+		"95% CI 列为单次运行内逐轮配对 bootstrap 的 95% 置信区间（%）",
+		"≈ 表示 95% CI 跨过 100%",
+		"比值随 CPU/runner 变化",
 	} {
 		if !strings.Contains(zh, want) {
 			t.Errorf("zh block missing %q\n%s", want, zh)
@@ -190,13 +191,14 @@ func TestRenderBlock(t *testing.T) {
 	en := RenderBlock(report, "en")
 	for _, want := range []string{
 		"**Core hashing (AVX2 path vs OpenSSL 4.1.1; i5-9300H)**",
-		"| SHA-256 | 431 MB/s | 455 MB/s | 97% |",
-		"| Scenario | Upper bound | file-hasher | % of bound | OpenHashTab | % of bound | Relative |",
-		"| Single 1 GiB · SHA-256 | 445 MB/s | 440 MB/s | 99% | 383 MB/s | 86% | 115% |",
+		"| Algorithm | file-hasher | OpenSSL 4.1.1 | Relative | 95% CI |",
+		"| SHA-256 | 431 MB/s | 455 MB/s | 97% | — |",
+		"| Scenario | Upper bound | file-hasher | OpenHashTab | Relative | 95% CI |",
+		"| Single 1 GiB · SHA-256 | 445 MB/s | 440 MB/s (99%) | 383 MB/s (86%) | 115% | — |",
 		"no SHA-NI",
-		"8-thread pure-memory throughput",
-		"bracketed 95% confidence interval",
-		"do not treat them as hardware-independent constants",
+		"8-thread for multi-file",
+		"the 95% CI column is the within-run paired-round bootstrap interval (%)",
+		"Ratios vary with CPU/runner",
 	} {
 		if !strings.Contains(en, want) {
 			t.Errorf("en block missing %q\n%s", want, en)
@@ -222,7 +224,7 @@ func TestMeasurementNoteSharedHost(t *testing.T) {
 	if strings.Contains(zh, "与硬件无关") {
 		t.Errorf("footnote must not claim hardware-independence:\n%s", zh)
 	}
-	if !strings.Contains(zh, "测量环境：i5-9300H，8 线程，Windows，go1.27.5；核心哈希：无 SHA-NI，OpenSSL 4.1.1；Windows 端到端：OpenHashTab 2a44515") {
+	if !strings.Contains(zh, "测量于 2027-01-01；i5-9300H，8 线程，Windows，go1.27.5；核心哈希：无 SHA-NI，OpenSSL 4.1.1；端到端：OpenHashTab 2a44515") {
 		t.Errorf("unexpected zh footnote:\n%s", zh)
 	}
 	en := measurementNote(report, false)
@@ -249,7 +251,7 @@ func TestMeasurementNoteDifferentHosts(t *testing.T) {
 	if !strings.Contains(zh, "核心哈希：EPYC-Linux，4 线程，Linux (ubuntu-latest)，支持 SHA-NI（对比强制走 AVX2），go1.27.5，OpenSSL 3.5.5") {
 		t.Errorf("expected full core-hashing environment:\n%s", zh)
 	}
-	if !strings.Contains(zh, "Windows 端到端：Xeon-Windows，4 线程，Windows (windows-latest)，go1.27.5，OpenHashTab 2a44515") {
+	if !strings.Contains(zh, "端到端：Xeon-Windows，4 线程，Windows (windows-latest)，go1.27.5，OpenHashTab 2a44515") {
 		t.Errorf("expected full end-to-end environment:\n%s", zh)
 	}
 }
