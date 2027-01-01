@@ -84,13 +84,13 @@ Each table uses same-machine paired / interleaved medians: core hashing is an AV
 | Scenario | Upper bound | file-hasher | OpenHashTab | Relative | 95% CI |
 | :--- | ---: | ---: | ---: | ---: | ---: |
 | Single 1 GiB · SHA-256 | 1511 MB/s | 1422 MB/s (94%) | 1463 MB/s (97%) | 97.2% | 96.9–98.4 |
-| Single 1 GiB · triple | 674 MB/s | 512 MB/s (76%) | 416 MB/s (62%) | 123% | 110–134 |
-| Many files 1 GiB · SHA-256 `-g` | 5695 MB/s | 3793 MB/s (67%) | 3227 MB/s (57%) | ≈118% | 72–142 |
+| Single 1 GiB · triple | 674 MB/s | 512 MB/s (76%) | 416 MB/s (62%) | 123.0% | 110.4–134.4 |
+| Many files 1 GiB · SHA-256 `-g` | 5695 MB/s | 3793 MB/s (67%) | 3227 MB/s (57%) | ≈117.5% | 72.1–142.0 |
 | Many files 1 GiB · triple `-g` | 796 MB/s | 788 MB/s (99%) | 609 MB/s (77%) | 129.3% | 127.8–129.8 |
-| Many files 1 GiB · triple `-c` | 796 MB/s | 776 MB/s (97%) | 614 MB/s (77%) | 126% | 125–129 |
-| Small files 256 MiB · SHA-256 `-g` | 5695 MB/s | 2560 MB/s (45%) | 2091 MB/s (37%) | 122% | 114–138 |
-| Small files 256 MiB · triple `-g` | 796 MB/s | 692 MB/s (87%) | 549 MB/s (69%) | 126% | 121–128 |
-| Small files 256 MiB · triple `-c` | 796 MB/s | 610 MB/s (77%) | 557 MB/s (70%) | 109% | 104–113 |
+| Many files 1 GiB · triple `-c` | 796 MB/s | 776 MB/s (97%) | 614 MB/s (77%) | 126.3% | 125.4–129.4 |
+| Small files 256 MiB · SHA-256 `-g` | 5695 MB/s | 2560 MB/s (45%) | 2091 MB/s (37%) | 122.4% | 113.7–137.6 |
+| Small files 256 MiB · triple `-g` | 796 MB/s | 692 MB/s (87%) | 549 MB/s (69%) | 126.1% | 120.9–128.0 |
+| Small files 256 MiB · triple `-c` | 796 MB/s | 610 MB/s (77%) | 557 MB/s (70%) | 109.5% | 104.5–112.9 |
 
 <sub>Measured on 2027-01-01; core hashing: AMD EPYC 7763 64-Core Processor, 4 threads, Linux (ubuntu-latest), SHA-NI present (AVX2 path compared), go1.27.5, OpenSSL 3.5.5; end-to-end: AMD EPYC 7763 64-Core Processor, 4 threads, Windows (windows-latest), go1.27.5, OpenHashTab 2a44515</sub><br>
 <sub>Relative uses the peer as 100% (≈ marks a 95% CI crossing 100%); the 95% CI column is the within-run paired-round bootstrap interval (%); parenthesised percentages are the share of the upper bound. Ratios vary with CPU/runner — do not compare absolute MB/s across tables. Upper bound = same-machine pure-memory limit with the same implementation (slowest single-core algorithm for single-file, 4-thread for multi-file; ignoring I/O, scheduling, manifests and startup). Full data in [DEVELOPMENT.md](docs/DEVELOPMENT.md#性能).</sub>

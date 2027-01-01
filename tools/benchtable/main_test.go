@@ -108,6 +108,8 @@ func TestRenderBlockCI(t *testing.T) {
 			Rows: []Row{
 				{Algo: "SHA256", OursMBps: 100, PeerMBps: 100, Ratio: 1.0, RatioCILow: 0.998, RatioCIHigh: 1.002},
 				{Algo: "SHA512", OursMBps: 98, PeerMBps: 100, Ratio: 0.98, RatioCILow: 0.975, RatioCIHigh: 0.985},
+				// 宽 CI 行也必须保留 1 位小数，同一列精度一致。
+				{Algo: "MD5", OursMBps: 105, PeerMBps: 100, Ratio: 1.05, RatioCILow: 0.9, RatioCIHigh: 1.2},
 			},
 		},
 	}
@@ -116,6 +118,7 @@ func TestRenderBlockCI(t *testing.T) {
 		"**核心哈希（AVX2 路径，对比 OpenSSL 1.0；CPU-X）**",
 		"| SHA-256 | 100 MB/s | 100 MB/s | ≈100.0% | 99.8–100.2 |",
 		"| SHA-512 | 98 MB/s | 100 MB/s | 98.0% | 97.5–98.5 |",
+		"| MD5 | 105 MB/s | 100 MB/s | ≈105.0% | 90.0–120.0 |",
 	} {
 		if !strings.Contains(zh, want) {
 			t.Errorf("zh CI block missing %q\n%s", want, zh)
@@ -126,6 +129,7 @@ func TestRenderBlockCI(t *testing.T) {
 		"**Core hashing (AVX2 path vs OpenSSL 1.0; CPU-X)**",
 		"| SHA-256 | 100 MB/s | 100 MB/s | ≈100.0% | 99.8–100.2 |",
 		"| SHA-512 | 98 MB/s | 100 MB/s | 98.0% | 97.5–98.5 |",
+		"| MD5 | 105 MB/s | 100 MB/s | ≈105.0% | 90.0–120.0 |",
 	} {
 		if !strings.Contains(en, want) {
 			t.Errorf("en CI block missing %q\n%s", want, en)

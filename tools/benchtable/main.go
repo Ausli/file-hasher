@@ -818,34 +818,26 @@ func fmtPct(r float64) string {
 	return fmt.Sprintf("%.0f%%", math.Round(r*100))
 }
 
-// fmtRelativePoint 渲染「相对」列：有 95% CI 时窄区间保留 1 位小数（避免核心哈希被取整成同一数字），
-// CI 跨过 100% 时前置 ≈；旧报告没有 CI 字段时退回纯百分比。
+// fmtRelativePoint 渲染「相对」列：有 95% CI 时固定保留 1 位小数（全表统一精度，
+// 避免同一列窄区间行带小数、宽区间行取整），CI 跨过 100% 时前置 ≈；旧报告没有 CI 字段时退回纯百分比。
 func fmtRelativePoint(row Row) string {
 	ratio := rowRatio(row)
 	if row.RatioCILow <= 0 || row.RatioCIHigh <= 0 {
 		return fmtPct(ratio)
 	}
-	cell := fmtPctValue(ratio, ciDecimals(row)) + "%"
+	cell := fmtPctValue(ratio, 1) + "%"
 	if row.RatioCILow <= 1 && row.RatioCIHigh >= 1 {
 		return "≈" + cell
 	}
 	return cell
 }
 
-// fmtCIRange 渲染独立的 95% CI 列（百分比范围，不带重复的 % 号）；没有 CI 数据时为 —。
+// fmtCIRange 渲染独立的 95% CI 列（百分比范围，固定 1 位小数，不带重复的 % 号）；没有 CI 数据时为 —。
 func fmtCIRange(row Row) string {
 	if row.RatioCILow <= 0 || row.RatioCIHigh <= 0 {
 		return "—"
 	}
-	d := ciDecimals(row)
-	return fmtPctValue(row.RatioCILow, d) + "–" + fmtPctValue(row.RatioCIHigh, d)
-}
-
-func ciDecimals(row Row) int {
-	if (row.RatioCIHigh-row.RatioCILow)*100 < 2 {
-		return 1
-	}
-	return 0
+	return fmtPctValue(row.RatioCILow, 1) + "–" + fmtPctValue(row.RatioCIHigh, 1)
 }
 
 func fmtPctValue(ratio float64, decimals int) string {
