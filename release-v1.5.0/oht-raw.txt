@@ -1,0 +1,56 @@
+===== file-hasher vs OpenHashTab HashEngineBenchmark =====
+CPU=INTEL(R) XEON(R) PLATINUM 8573C logical=4 rounds=5  (warm cache, alternating order)
+OpenHashTab commit: 2a44515 (archived HashEngineBenchmark.exe)
+
+Preparing datasets under D:\a\_temp\fh-bench-compare\data ...
+Generating checksum list D:\a\_temp\fh-bench-compare\lists\many-triple.txt ...
+Generating checksum list D:\a\_temp\fh-bench-compare\lists\small-triple.txt ...
+
+[single-sha256] dataset=1024MB  OHT algorithms=SHA-256
+  OpenHashTab : median=1,343.9 MB/s
+  file-hasher : internal median=1,312.8 MB/s  wall median=1,272.0 MB/s  FH/OHT internal=97.7% wall=94.7%
+  OHT runs: 1,337.1 1,340.7 1,343.9 1,346.1 1,347.3
+  FH internal runs: 1,312.8 1,312.8 1,312.8 1,312.8 1,312.8
+
+[single-triple] dataset=1024MB  OHT algorithms=MD5,SHA-256,SHA-512
+  OpenHashTab : median=474.7 MB/s
+  file-hasher : internal median=514.6 MB/s  wall median=509.0 MB/s  FH/OHT internal=108.4% wall=107.2%
+  OHT runs: 477.1 475.5 474.7 470.2 473.5
+  FH internal runs: 514.6 512.0 509.5 533.3 517.2
+
+[many-sha256-g] dataset=1024MB  OHT algorithms=SHA-256
+  OpenHashTab : median=2,644.7 MB/s
+  file-hasher : internal median=2,925.7 MB/s  wall median=2,712.9 MB/s  FH/OHT internal=110.6% wall=102.6%
+  OHT runs: 2,557.5 2,791.0 2,629.1 2,740.5 2,644.7
+  FH internal runs: 2,925.7 2,925.7 2,844.4 3,011.8 2,844.4
+
+[many-triple-g] dataset=1024MB  OHT algorithms=MD5,SHA-256,SHA-512
+  OpenHashTab : median=634.2 MB/s
+  file-hasher : internal median=706.2 MB/s  wall median=693.7 MB/s  FH/OHT internal=111.4% wall=109.4%
+  OHT runs: 631.3 639.6 635.4 634.2 631.5
+  FH internal runs: 706.2 706.2 706.2 701.4 701.4
+
+[many-triple-c] dataset=1024MB  OHT algorithms=MD5,SHA-256,SHA-512
+  OpenHashTab : median=638.3 MB/s
+  file-hasher : internal median=701.4 MB/s  wall median=691.7 MB/s  FH/OHT internal=109.9% wall=108.4%
+  OHT runs: 638.3 641.1 644.1 638.3 637.5
+  FH internal runs: 696.6 701.4 711.1 701.4 701.4
+
+[small-sha256-g] dataset=256MB  OHT algorithms=SHA-256
+  OpenHashTab : median=2,300.1 MB/s
+  file-hasher : internal median=2,327.3 MB/s  wall median=1,954.5 MB/s  FH/OHT internal=101.2% wall=85.0%
+  OHT runs: 2,300.1 2,036.5 2,281.9 2,303.6 2,317.4
+  FH internal runs: 1,969.2 2,327.3 2,560.0 2,327.3 2,560.0
+
+[small-triple-g] dataset=256MB  OHT algorithms=MD5,SHA-256,SHA-512
+  OpenHashTab : median=597.9 MB/s
+  file-hasher : internal median=624.4 MB/s  wall median=592.5 MB/s  FH/OHT internal=104.4% wall=99.1%
+  OHT runs: 592.0 600.2 597.9 614.9 584.6
+  FH internal runs: 609.5 640.0 624.4 624.4 624.4
+
+[small-triple-c] dataset=256MB  OHT algorithms=MD5,SHA-256,SHA-512
+  OpenHashTab : median=599.0 MB/s
+  file-hasher : internal median=556.5 MB/s  wall median=535.8 MB/s  FH/OHT internal=92.9% wall=89.5%
+  OHT runs: 599.0 600.5 597.6 608.9 586.4
+  FH internal runs: 595.3 556.5 533.3 568.9 556.5
+
