@@ -70,29 +70,29 @@ file-hasher.exe -uninstall-menu           # remove
 Each table uses same-machine paired / interleaved medians: core hashing is an AVX2-path microbenchmark and end-to-end uses the production dispatch path. Tables list relative throughput (peer = 100%) and its 95% CI; ≈ marks a CI crossing 100%, and parenthesised percentages give the share of the upper bound. Ratios vary with CPU/runner (each table title names the CPU), and tables may come from different machines — do not compare absolute MB/s across tables.
 
 <!-- bench:start -->
-**Core hashing (AVX2 path vs OpenSSL 3.5.5; AMD EPYC 7763 64-Core Processor)**
+**Core hashing (AVX2 path vs OpenSSL 3.5.5; AMD EPYC 9V45 96-Core Processor)**
 
 | Algorithm | file-hasher | OpenSSL 3.5.5 | Relative | 95% CI |
 | :--- | ---: | ---: | ---: | ---: |
-| SHA-256 | 459 MB/s | 458 MB/s | ≈100.1% | 100.0–100.3 |
-| SHA-384 | 711 MB/s | 723 MB/s | 98.3% | 98.2–98.4 |
-| SHA-512 | 710 MB/s | 723 MB/s | 98.2% | 98.1–98.3 |
-| MD5 | 671 MB/s | 677 MB/s | 99.1% | 99.0–99.1 |
+| SHA-256 | 762 MB/s | 763 MB/s | ≈100.0% | 99.0–100.3 |
+| SHA-384 | 1227 MB/s | 1228 MB/s | ≈100.0% | 99.9–100.1 |
+| SHA-512 | 1226 MB/s | 1227 MB/s | ≈99.8% | 99.4–100.0 |
+| MD5 | 942 MB/s | 949 MB/s | 99.3% | 99.2–99.4 |
 
-**Windows end-to-end (vs OpenHashTab; AMD EPYC 7763 64-Core Processor)**
+**Windows end-to-end (vs OpenHashTab; AMD EPYC 9V74 80-Core Processor)**
 
 | Scenario | Upper bound | file-hasher | OpenHashTab | Relative | 95% CI |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| Single 1 GiB · SHA-256 | 1511 MB/s | 1422 MB/s (94%) | 1463 MB/s (97%) | 97.2% | 96.9–98.4 |
-| Single 1 GiB · triple | 674 MB/s | 512 MB/s (76%) | 416 MB/s (62%) | 123.0% | 110.4–134.4 |
-| Many files 1 GiB · SHA-256 `-g` | 5695 MB/s | 3793 MB/s (67%) | 3227 MB/s (57%) | ≈117.5% | 72.1–142.0 |
-| Many files 1 GiB · triple `-g` | 796 MB/s | 788 MB/s (99%) | 609 MB/s (77%) | 129.3% | 127.8–129.8 |
-| Many files 1 GiB · triple `-c` | 796 MB/s | 776 MB/s (97%) | 614 MB/s (77%) | 126.3% | 125.4–129.4 |
-| Small files 256 MiB · SHA-256 `-g` | 5695 MB/s | 2560 MB/s (45%) | 2091 MB/s (37%) | 122.4% | 113.7–137.6 |
-| Small files 256 MiB · triple `-g` | 796 MB/s | 692 MB/s (87%) | 549 MB/s (69%) | 126.1% | 120.9–128.0 |
-| Small files 256 MiB · triple `-c` | 796 MB/s | 610 MB/s (77%) | 557 MB/s (70%) | 109.5% | 104.5–112.9 |
+| Single 1 GiB · SHA-256 | 1720 MB/s | 1652 MB/s (96%) | 1679 MB/s (98%) | 98.4% | 98.1–98.4 |
+| Single 1 GiB · triple | 770 MB/s | 699 MB/s (91%) | 521 MB/s (68%) | 134.1% | 128.9–137.0 |
+| Many files 1 GiB · SHA-256 `-g` | 6644 MB/s | 5059 MB/s (76%) | 4765 MB/s (72%) | 106.2% | 105.1–106.5 |
+| Many files 1 GiB · triple `-g` | 922 MB/s | 909 MB/s (99%) | 701 MB/s (76%) | 129.6% | 129.2–130.1 |
+| Many files 1 GiB · triple `-c` | 922 MB/s | 907 MB/s (98%) | 701 MB/s (76%) | 129.4% | 128.8–130.4 |
+| Small files 256 MiB · SHA-256 `-g` | 6644 MB/s | 3217 MB/s (48%) | 2656 MB/s (40%) | 121.1% | 120.3–122.4 |
+| Small files 256 MiB · triple `-g` | 922 MB/s | 787 MB/s (85%) | 628 MB/s (68%) | 125.2% | 124.4–125.4 |
+| Small files 256 MiB · triple `-c` | 922 MB/s | 681 MB/s (74%) | 630 MB/s (68%) | 108.1% | 107.3–109.1 |
 
-<sub>Measured on 2027-01-01; core hashing: AMD EPYC 7763 64-Core Processor, 4 threads, Linux (ubuntu-latest), SHA-NI present (AVX2 path compared), go1.27.5, OpenSSL 3.5.5; end-to-end: AMD EPYC 7763 64-Core Processor, 4 threads, Windows (windows-latest), go1.27.5, OpenHashTab 2a44515</sub><br>
+<sub>Measured on 2027-01-01; core hashing: AMD EPYC 9V45 96-Core Processor, 4 threads, Linux (ubuntu-latest), SHA-NI present (AVX2 path compared), go1.27.5, OpenSSL 3.5.5; end-to-end: AMD EPYC 9V74 80-Core Processor, 4 threads, Windows (windows-latest), go1.27.5, OpenHashTab 2a44515</sub><br>
 <sub>Relative uses the peer as 100% (≈ marks a 95% CI crossing 100%); the 95% CI column is the within-run paired-round bootstrap interval (%); parenthesised percentages are the share of the upper bound. Ratios vary with CPU/runner — do not compare absolute MB/s across tables. Upper bound = same-machine pure-memory limit with the same implementation (slowest single-core algorithm for single-file, 4-thread for multi-file; ignoring I/O, scheduling, manifests and startup). Full data in [DEVELOPMENT.md](docs/DEVELOPMENT.md#性能).</sub>
 <!-- bench:end -->
 
