@@ -87,7 +87,7 @@ amd64 且 CPU 支持 AVX2+BMI1+BMI2（操作系统保存了 YMM 状态）时，S
 > - 小文件仍离纯哈希上界有距离，主因是每文件固定开销：单核微基准 `open+read(128 KiB)+close` 约 85 µs/文件，2048 文件约 174 ms 单核 CPU 时间，另加调度与清单格式化；OpenHashTab 小文件同样只有 60%–72% 上界。
 > - 小文件两轮波动较大：另一轮 small SHA-256 `-g` 为 1347.4（73.6%）、small 三算法 `-c` 为 624.4（72.0%）；上表取最后一轮完整结果。
 > - 优化内容包括批量共享读缓冲池、小文件内联计算（≤256 KiB 单块）与 Windows 目录项大小免逐文件 stat；小文件 `wall`（含进程启动）为 OpenHashTab 的 82%–96%，`internal` 基本追平或反超。
-> - README 的版本性能表由 `bench-compare.yml` 生成：每行在点估计后以方括号给出单次运行内逐轮配对 bootstrap 的 95% CI 与不显著标记（`≈`）；CI 只反映本次运行的采样波动。v1.5.0 的三次独立 workflow 运行（Linux：EPYC 9V74 ×2、EPYC 7763；Windows：Xeon 8573C、EPYC 7763 ×2）显示：同 CPU 两次运行的同场景比值差约 0.5–8.5 个百分点，跨 CPU 的端到端比值可差 16–20 个百分点，核心哈希 SHA-384/512 在 Zen 3 与 Zen 4 间差约 3 个百分点——比值依赖 CPU 微架构与虚拟化拓扑，必须按表题标注的 CPU 解读，不能当作跨硬件常数；需要交叉验证时可顺序多次触发 workflow，对比同一场景在不同 CPU 上的结果。
+> - README 的版本性能表由 `bench-compare.yml` 生成：每行在点估计后以方括号给出单次运行内逐轮配对 bootstrap 的 95% CI 与不显著标记（`≈`）；CI 只反映本次运行的采样波动。v1.5.0 的三次独立 workflow 运行（当时默认 5 轮；Linux：EPYC 9V74 ×2、EPYC 7763；Windows：Xeon 8573C、EPYC 7763 ×2）显示：同 CPU 两次运行的同场景比值差约 0.5–8.5 个百分点，跨 CPU 的端到端比值可差 16–20 个百分点，核心哈希 SHA-384/512 在 Zen 3 与 Zen 4 间差约 3 个百分点——比值依赖 CPU 微架构与虚拟化拓扑，必须按表题标注的 CPU 解读，不能当作跨硬件常数；需要交叉验证时可顺序多次触发 workflow，对比同一场景在不同 CPU 上的结果。
 
 ## 项目结构
 
@@ -225,7 +225,7 @@ go run ./tools/benchtable render -in docs/benchmarks/v1.5.0.json -write
 **版本性能对比（`bench-compare.yml`，手动触发）**
 
 - `openssl` job：`ubuntu-latest` 上同机 ABCCBA 配对对比 OpenSSL（`OPENSSL_ia32cap=":~0x20000000"` 强制 OpenSSL 走 AVX2，与自研 AVX2 汇编同路径），由 `tools/benchtable parse-openssl` 解析为 JSON（并从 `ROUND` 行重建逐轮配对比值，固定种子 bootstrap 给出 95% CI，写入 `ratio_ci_low/high`）
-- `openhashtab` job：`windows-latest` 上运行 `tools/benchcompare/oht-compare.ps1`，同机交替对比归档在 `compare-baselines` 分支的 `HashEngineBenchmark.exe`（测试数据自动生成/复用；逐轮配对 bootstrap 给出比值 95% CI）；并用 `tools/benchcompare/upperbound` 测同机纯内存哈希理论上界（单核三算法、N 线程 SHA-256/三算法；32 MiB 缓冲、每轮 8 次、3 轮取最好值）
+- `openhashtab` job：`windows-latest` 上运行 `tools/benchcompare/oht-compare.ps1`，同机交替对比归档在 `compare-baselines` 分支的 `HashEngineBenchmark.exe`（测试数据自动生成/复用；默认 9 轮；单次窗口 <0.5 s 的 many/small 场景在每轮内自动重复同一命令，目标窗口约 1 s、上限 12 次，并合并总工作量/总时间；逐轮配对 bootstrap 给出比值 95% CI）；并用 `tools/benchcompare/upperbound` 测同机纯内存哈希理论上界（单核三算法、N 线程 SHA-256/三算法；32 MiB 缓冲、每轮 8 次、3 轮取最好值）
 - `report` job：`tools/benchtable merge -upper` 合并报告并把理论上界映射到各行、`render` 生成中英文 README 片段，写入 `bench-results` 分支 `release-<version>/`（JSON、README 片段、upper.json 与原始日志）并上传 artifact
 - README 性能表由 `docs/benchmarks/<version>.json` 生成（`README.md` / `README.en.md` 的 `<!-- bench:start -->` / `<!-- bench:end -->` 区块）：把报告 `benchmark.json` 保存为 `docs/benchmarks/<version>.json` 后运行 `go run ./tools/benchtable render -in docs/benchmarks/<version>.json -write`。表中展示同机比值与理论上界占比，并在点估计后以方括号标注 95% CI（CI 跨过 100% 时标 `≈`）；表题标注测量所用 CPU，比值随 CPU 微架构 / 虚拟化拓扑而变，不能当跨硬件常数，绝对值仅供参考。需要交叉验证时可顺序多次触发 `bench-compare.yml`（每次分配新的 runner/CPU，`bench-results` 提交历史保留每次报告），对比同一场景在不同 CPU 上的比值范围，而不是把不同 CPU 的数字平均成一个
 

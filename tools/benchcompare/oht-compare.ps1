@@ -5,12 +5,15 @@
 #   pwsh tools/benchcompare/oht-compare.ps1 `
 #     -BenchExe path\to\HashEngineBenchmark.exe `
 #     -FileHasherExe path\to\file-hasher.exe `
-#     -WorkDir path\to\workdir -Rounds 5 -JsonOut oht.json
+#     -WorkDir path\to\workdir -Rounds 9 -JsonOut oht.json
 #
 # Each scenario alternates the two tools for -Rounds rounds and reports the
 # median throughput/ratio plus a paired-per-round bootstrap 95% CI of the
 # ratio (ratio_ci_low / ratio_ci_high in the JSON), so readers can tell
-# significant differences from noise on shared runners.
+# significant differences from noise on shared runners. Scenarios whose warm
+# single-invocation window is below 0.5 s (many/small batch runs) repeat the
+# command back-to-back within each round and aggregate total work over total
+# time, extending the sampling window to about 1 s (repeat is capped at 12).
 #
 # WorkDir layout (created automatically; existing data is reused):
 #   data/big/big.bin          1 GiB single file
@@ -23,7 +26,7 @@ param(
     [Parameter(Mandatory = $true)][string]$FileHasherExe,
     [Parameter(Mandatory = $true)][string]$WorkDir,
     [Parameter(Mandatory = $true)][string]$JsonOut,
-    [int]$Rounds = 5,
+    [int]$Rounds = 9,
     [string]$LogOut = '',
     [string]$OsLabel = 'Windows',
     [string]$GoVersion = '',
@@ -146,6 +149,46 @@ function Invoke-FHOnce([string[]]$Argv, [double]$MB) {
     }
 }
 
+# Short scenarios (<0.5 s per invocation, e.g. many/small batch runs) are
+# vulnerable to transient scheduler noise: one 100 ms hiccup can move a sample
+# by tens of percent. For one round, run the same command Repeat times
+# back-to-back and aggregate total work over total time, so the sampling window
+# is extended while the round/statistics design stays unchanged.
+function Invoke-OhtSample([string]$Algorithms, [string]$Path, [int]$Repeat) {
+    $work = 0.0
+    $sec = 0.0
+    $cpu = 0.0
+    for ($k = 0; $k -lt $Repeat; $k++) {
+        $r = Invoke-OhtOnce $Algorithms $Path
+        $work += $r.Rate * $r.Sec
+        $sec += $r.Sec
+        $cpu += $r.Cpu
+    }
+    if ($sec -le 0) { throw "invalid OpenHashTab elapsed time: $sec" }
+    [pscustomobject]@{
+        Rate = $work / $sec
+        Sec  = $sec
+        Cpu  = $cpu
+    }
+}
+
+function Invoke-FHSample([string[]]$Argv, [double]$MB, [int]$Repeat) {
+    $internal = 0.0
+    $wall = 0.0
+    for ($k = 0; $k -lt $Repeat; $k++) {
+        $r = Invoke-FHOnce $Argv $MB
+        $internal += $r.Internal
+        $wall += $r.Wall
+    }
+    if ($internal -le 0) { throw "invalid file-hasher elapsed time: $internal" }
+    [pscustomobject]@{
+        Internal     = $internal
+        Wall         = $wall
+        InternalRate = $MB * $Repeat / $internal
+        WallRate     = if ($wall -gt 0) { $MB * $Repeat / $wall } else { 0.0 }
+    }
+}
+
 function Ensure-File([string]$Path, [int64]$Size) {
     if (Test-Path -LiteralPath $Path) {
         if ((Get-Item -LiteralPath $Path).Length -eq $Size) { return }
@@ -257,22 +300,28 @@ $configs = @(
 
 $results = @()
 foreach ($cfg in $configs) {
-    Log ("[{0}] dataset={1}MB  OHT algorithms={2}" -f $cfg.Key, $cfg.MB, $cfg.OhtAlgs)
-
-    # Warmup (not counted) so both tools read from a warm page cache.
-    [void](Invoke-OhtOnce $cfg.OhtAlgs $cfg.Path)
-    [void](Invoke-FHOnce $cfg.FHArgs $cfg.MB)
+    # Warmup (not counted) so both tools read from a warm page cache; the warm
+    # timing also tells us the single-invocation window so short scenarios can
+    # be extended by repeating the command within each round.
+    $warmO = Invoke-OhtOnce $cfg.OhtAlgs $cfg.Path
+    $warmF = Invoke-FHOnce $cfg.FHArgs $cfg.MB
+    $window = [math]::Min($warmO.Sec, $warmF.Internal)
+    $repeat = 1
+    if ($window -gt 0 -and $window -lt 0.5) {
+        $repeat = [int][math]::Min(12, [math]::Max(2, [math]::Ceiling(1.0 / $window)))
+    }
+    Log ("[{0}] dataset={1}MB  OHT algorithms={2}  repeat={3}  warm window={4:N2}s" -f $cfg.Key, $cfg.MB, $cfg.OhtAlgs, $repeat, $window)
 
     $ohtRates = @()
     $fhRates = @()
     $fhWallRates = @()
     for ($i = 0; $i -lt $Rounds; $i++) {
         if ($i % 2 -eq 0) {
-            $o = Invoke-OhtOnce $cfg.OhtAlgs $cfg.Path
-            $f = Invoke-FHOnce $cfg.FHArgs $cfg.MB
+            $o = Invoke-OhtSample $cfg.OhtAlgs $cfg.Path $repeat
+            $f = Invoke-FHSample $cfg.FHArgs $cfg.MB $repeat
         } else {
-            $f = Invoke-FHOnce $cfg.FHArgs $cfg.MB
-            $o = Invoke-OhtOnce $cfg.OhtAlgs $cfg.Path
+            $f = Invoke-FHSample $cfg.FHArgs $cfg.MB $repeat
+            $o = Invoke-OhtSample $cfg.OhtAlgs $cfg.Path $repeat
         }
         $ohtRates += $o.Rate
         $fhRates += $f.InternalRate

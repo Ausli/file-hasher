@@ -20,9 +20,9 @@ on:
         required: true
         type: string
       rounds:
-        description: 'OpenHashTab 交替测量轮数'
+        description: 'OpenHashTab 交替测量轮数（默认 9；窗口 <0.5 s 的 many/small 场景会在每轮内自动重复以延长采样窗口）'
         required: false
-        default: '5'
+        default: '9'
         type: string
 
 permissions:
