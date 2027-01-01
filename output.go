@@ -127,6 +127,6 @@ func printClipboardReport(report flow.ClipboardReport) {
 func printDone(elapsed time.Duration) {
 	fmt.Println()
 	platform.SetColor(styleGreen)
-	fmt.Printf("✅ 计算完成 [耗时: %.2fs]\n", elapsed.Seconds())
+	fmt.Printf("✅ 计算完成 [耗时: %.3fs]\n", elapsed.Seconds())
 	platform.SetColor(styleDefault)
 }

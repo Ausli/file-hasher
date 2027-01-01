@@ -42,7 +42,7 @@ SHA512  : DB3974A97F2407B7CAE1AE637C003068...
 📋 剪贴板对比
    ✅ SHA256 一致
 
-✅ 计算完成 [耗时: 0.05s]
+✅ 计算完成 [耗时: 0.050s]
 ```
 
 > Clipboard content: `sha256:a948904f…` (the CLI itself prints Chinese labels; case, whitespace, line breaks and common formats are handled automatically).

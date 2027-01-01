@@ -60,7 +60,7 @@ func doGenerate(opts *options, start time.Time) int {
 	fmt.Println()
 	printLine(styleGreen, fmt.Sprintf("✅ 已生成校验文件: %s", opts.Output))
 	platform.SetColor(styleDefault)
-	fmt.Printf("   算法: %s · 文件数: %d · 合计: %s · 耗时: %.2fs\n",
+	fmt.Printf("   算法: %s · 文件数: %d · 合计: %s · 耗时: %.3fs\n",
 		strings.Join(opts.Algorithms, "、"), len(res.Files), format.FileSize(res.TotalBytes), time.Since(start).Seconds())
 	return 0
 }
@@ -105,7 +105,7 @@ func doVerify(opts *options, start time.Time) int {
 	if c.Invalid > 0 {
 		summary += fmt.Sprintf(" / 无效行 %d", c.Invalid)
 	}
-	elapsed := fmt.Sprintf("[耗时: %.2fs]", time.Since(start).Seconds())
+	elapsed := fmt.Sprintf("[耗时: %.3fs]", time.Since(start).Seconds())
 	ok := c.OK > 0 && c.Mismatch == 0 && c.Missing == 0 && c.ReadError == 0 && c.Invalid == 0
 	if ok {
 		printLine(styleGreen, fmt.Sprintf("✅ 校验完成：%s %s", summary, elapsed))
