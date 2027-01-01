@@ -624,17 +624,17 @@ func measurementNote(r *Report, zh bool) string {
 			return "测量于 " + r.Date + "；测量环境：" + strings.Join(common, sep) +
 				"；核心哈希：" + strings.Join(sslOnly, sep) +
 				"；Windows 端到端：" + strings.Join(ohtOnly, sep) +
-				"。比值为同机配对/交替测量中位数，与硬件无关；绝对值仅供参考。完整数据见 [开发与实现细节](docs/DEVELOPMENT.md#性能)。"
+				"。比值为同机配对/交替测量中位数，与硬件无关；核心哈希为单线程纯内存 AVX2 微基准（CPU 支持 SHA-NI 时仍强制走 AVX2），端到端为生产调度路径且可能来自不同机器；绝对值请勿跨表比较，仅供参考。完整数据见 [开发与实现细节](docs/DEVELOPMENT.md#性能)。"
 		}
 		return "Measured on " + r.Date + "; environment: " + strings.Join(common, sep) +
 			"; core hashing: " + strings.Join(sslOnly, sep) +
 			"; Windows end-to-end: " + strings.Join(ohtOnly, sep) +
-			". Ratios are same-machine paired/interleaved medians and are hardware-independent; absolute throughput is for reference only. Full data in [DEVELOPMENT.md](docs/DEVELOPMENT.md#性能)."
+			". Ratios are same-machine paired/interleaved medians and are hardware-independent; core hashing is a single-thread pure-memory AVX2 microbenchmark (AVX2 is forced even when SHA-NI is present), while end-to-end uses the production dispatch path and may run on a different machine; do not compare absolute MB/s across tables — values are for reference only. Full data in [DEVELOPMENT.md](docs/DEVELOPMENT.md#性能)."
 	}
 	if zh {
-		return "测量于 " + r.Date + "；核心哈希：" + envParts(ssl, true, zh, sep) + "；Windows 端到端：" + envParts(oht, false, zh, sep) + "。比值为同机配对/交替测量中位数，与硬件无关；绝对值仅供参考。完整数据见 [开发与实现细节](docs/DEVELOPMENT.md#性能)。"
+		return "测量于 " + r.Date + "；核心哈希：" + envParts(ssl, true, zh, sep) + "；Windows 端到端：" + envParts(oht, false, zh, sep) + "。比值为同机配对/交替测量中位数，与硬件无关；核心哈希为单线程纯内存 AVX2 微基准（CPU 支持 SHA-NI 时仍强制走 AVX2），端到端为生产调度路径且可能来自不同机器；绝对值请勿跨表比较，仅供参考。完整数据见 [开发与实现细节](docs/DEVELOPMENT.md#性能)。"
 	}
-	return "Measured on " + r.Date + "; core hashing: " + envParts(ssl, true, zh, sep) + "; Windows end-to-end: " + envParts(oht, false, zh, sep) + ". Ratios are same-machine paired/interleaved medians and are hardware-independent; absolute throughput is for reference only. Full data in [DEVELOPMENT.md](docs/DEVELOPMENT.md#性能)."
+	return "Measured on " + r.Date + "; core hashing: " + envParts(ssl, true, zh, sep) + "; Windows end-to-end: " + envParts(oht, false, zh, sep) + ". Ratios are same-machine paired/interleaved medians and are hardware-independent; core hashing is a single-thread pure-memory AVX2 microbenchmark (AVX2 is forced even when SHA-NI is present), while end-to-end uses the production dispatch path and may run on a different machine; do not compare absolute MB/s across tables — values are for reference only. Full data in [DEVELOPMENT.md](docs/DEVELOPMENT.md#性能)."
 }
 
 func shaNote(env Environment, zh bool) string {
