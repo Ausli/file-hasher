@@ -1,0 +1,140 @@
+package main
+
+import (
+	"strings"
+	"testing"
+)
+
+const sampleOpenSSLOutput = `
+BENCH go=go1.27.5 os=windows/amd64 avx2+bmi2=true sha_ni=false OPENSSL_ia32cap=""
+SUMMARY ours         median=430.8 mean=433.5 min=395.1 max=458.7 MB/s
+SUMMARY ossl-asm     median=435.3 mean=437.5 min=408.6 max=461.2 MB/s
+SUMMARY stdlib       median=384.7 mean=377.7 min=352.1 max=389.7 MB/s
+SUMMARY openssl      median=454.6 mean=445.9 min=414.5 max=463.4 MB/s
+PAIR ours         / ossl-asm     median=0.9929 (-0.71%) p25=0.9759 p75=1.0024
+PAIR ours         / openssl      median=0.9726 (-2.74%) p25=0.9100 p75=1.0280
+PAIR ours         / openssl      median=0.9726 (-2.74%) p25=0.9100 p75=1.0280
+BENCH algo=SHA512 go=go1.27.5 os=windows/amd64 avx2+bmi2=true sha_ni=false OPENSSL_ia32cap=""
+SUMMARY SHA512     ossl-asm     median=652.1 mean=643.9 min=551.9 max=680.0 MB/s
+SUMMARY SHA512     stdlib       median=549.8 mean=545.2 min=478.4 max=579.7 MB/s
+SUMMARY SHA512     openssl      median=676.5 mean=670.8 min=608.3 max=717.5 MB/s
+PAIR SHA512 ossl-asm   / stdlib     median=1.1797 (+17.97%) p25=1.1537 p75=1.2081
+PAIR SHA512 ossl-asm   / openssl    median=0.9690 (-3.10%) p25=0.9236 p75=1.0013
+BENCH algo=SHA384 go=go1.27.5 os=windows/amd64 avx2+bmi2=true sha_ni=false OPENSSL_ia32cap=""
+SUMMARY SHA384     ossl-asm     median=654.1 mean=649.6 min=586.7 max=689.9 MB/s
+SUMMARY SHA384     stdlib       median=553.2 mean=553.6 min=503.2 max=583.0 MB/s
+SUMMARY SHA384     openssl      median=668.8 mean=660.7 min=598.6 max=691.5 MB/s
+PAIR SHA384 ossl-asm   / openssl    median=0.9831 (-1.69%) p25=0.9582 p75=1.0105
+BENCH algo=MD5 go=go1.27.5 os=windows/amd64 avx2+bmi2=true sha_ni=false OPENSSL_ia32cap=""
+SUMMARY MD5        go-stdlib    median=768.0 mean=767.7 min=722.8 max=792.4 MB/s
+SUMMARY MD5        openssl      median=756.2 mean=756.7 min=729.2 max=774.5 MB/s
+PAIR MD5 go-stdlib  / openssl    median=1.0202 (+2.02%) p25=1.0014 p75=1.0264
+`
+
+func TestParseOpenSSLOutput(t *testing.T) {
+	env := Environment{CPU: "i5-9300H", LogicalCPUs: 8, OS: "Windows", OpenSSL: "4.1.1"}
+	report, err := parseOpenSSLOutput(sampleOpenSSLOutput, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Environment.Go != "go1.27.5" {
+		t.Errorf("go = %q, want go1.27.5", report.Environment.Go)
+	}
+	if report.Environment.SHANI == nil || *report.Environment.SHANI {
+		t.Errorf("sha_ni = %v, want false", report.Environment.SHANI)
+	}
+	if len(report.Rows) != 4 {
+		t.Fatalf("rows = %d, want 4", len(report.Rows))
+	}
+	want := []struct {
+		algo  string
+		ours  float64
+		peer  float64
+		ratio float64
+	}{
+		{"SHA256", 430.8, 454.6, 0.9726},
+		{"SHA384", 654.1, 668.8, 0.9831},
+		{"SHA512", 652.1, 676.5, 0.969},
+		{"MD5", 768.0, 756.2, 1.0202},
+	}
+	for i, w := range want {
+		got := report.Rows[i]
+		if got.Algo != w.algo || got.OursMBps != w.ours || got.PeerMBps != w.peer || got.Ratio != w.ratio {
+			t.Errorf("row[%d] = %+v, want %+v", i, got, w)
+		}
+	}
+}
+
+func TestParseOpenSSLOutputMissingOpenSSL(t *testing.T) {
+	raw := `BENCH go=go1.27.5 os=linux/amd64 avx2+bmi2=true sha_ni=true OPENSSL_ia32cap=""
+SUMMARY ours median=100.0 mean=100.0 min=100.0 max=100.0 MB/s
+`
+	if _, err := parseOpenSSLOutput(raw, Environment{}); err == nil {
+		t.Fatal("expected error for missing OpenSSL results")
+	}
+}
+
+func TestRenderBlock(t *testing.T) {
+	shaNI := false
+	report := &Report{
+		Schema:  schemaVersion,
+		Version: "v1.5.0",
+		Date:    "2027-01-01",
+		OpenSSL: &PeerReport{
+			Environment: Environment{CPU: "i5-9300H", LogicalCPUs: 8, SHANI: &shaNI, OS: "Windows", Go: "go1.27.5", OpenSSL: "4.1.1"},
+			Rows: []Row{
+				{Algo: "SHA256", OursMBps: 430.8, PeerMBps: 454.6, Ratio: 0.9726},
+				{Algo: "SHA512", OursMBps: 652.1, PeerMBps: 676.5, Ratio: 0.969},
+			},
+		},
+		OpenHashTab: &PeerReport{
+			Environment: Environment{CPU: "i5-9300H", LogicalCPUs: 8, OS: "Windows", Go: "go1.27.5", OpenHashTab: "2a44515"},
+			Rows: []Row{
+				{Key: "single-sha256", LabelZH: "单文件 1 GiB · SHA-256", LabelEN: "Single 1 GiB · SHA-256", OursMBps: 439.5, PeerMBps: 383.3, Ratio: 1.1466},
+				{Key: "small-triple-c", LabelZH: "小文件 256 MiB · 三算法 `-c`", LabelEN: "Small 256 MiB · triple `-c`", OursMBps: 568.9, PeerMBps: 600.5, Ratio: 0.9474},
+			},
+		},
+	}
+	zh := RenderBlock(report, "zh")
+	for _, want := range []string{
+		"**核心哈希（AVX2 路径，对比 OpenSSL 4.1.1）**",
+		"| SHA-256 | 431 MB/s | 455 MB/s | 97% |",
+		"| SHA-512 | 652 MB/s | 677 MB/s | 97% |",
+		"| 单文件 1 GiB · SHA-256 | 440 MB/s | 383 MB/s | 115% |",
+		"| 小文件 256 MiB · 三算法 `-c` | 569 MB/s | 601 MB/s | 95% |",
+		"测量于 2027-01-01",
+		"无 SHA-NI",
+		"OpenHashTab 2a44515",
+	} {
+		if !strings.Contains(zh, want) {
+			t.Errorf("zh block missing %q\n%s", want, zh)
+		}
+	}
+	en := RenderBlock(report, "en")
+	for _, want := range []string{
+		"**Core hashing (AVX2 path vs OpenSSL 4.1.1)**",
+		"| SHA-256 | 431 MB/s | 455 MB/s | 97% |",
+		"| Scenario | file-hasher | OpenHashTab | Relative |",
+		"| Single 1 GiB · SHA-256 | 440 MB/s | 383 MB/s | 115% |",
+		"no SHA-NI",
+	} {
+		if !strings.Contains(en, want) {
+			t.Errorf("en block missing %q\n%s", want, en)
+		}
+	}
+}
+
+func TestReplaceMarkedBlock(t *testing.T) {
+	content := "# title\n\n<!-- bench:start -->\nold\n<!-- bench:end -->\n\n## next\n"
+	got, err := replaceMarkedBlock(content, "new\nblock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "# title\n\n<!-- bench:start -->\nnew\nblock\n<!-- bench:end -->\n\n## next\n"
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+	if _, err := replaceMarkedBlock("no markers", "x"); err == nil {
+		t.Error("expected error without markers")
+	}
+}
