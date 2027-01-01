@@ -7,13 +7,17 @@
 //   - output.go           终端输出格式化（样式走 platform.Style）
 //   - progress.go         终端进度条
 //   - internal/cliargs    命令行参数解析（CLI 严格模式 / GUI 宽松模式共用）
-//   - internal/flow       计算与剪贴板补算编排（主计算 → 补算/裸哈希依次匹配 → 汇总比对）
+//   - internal/flow       唯一高层接口：计算与剪贴板编排（并发读剪贴板 → 主计算 → 补算/裸哈希依次匹配 → 结构化报告）
 //   - internal/checksum   校验清单解析/格式化与多文件生成、校验编排（CLI -g / -c）
 //   - internal/compute    计算管线：单读线程 + 每算法工作线程 + 读缓冲池（一次读盘，多算法并行）
 //   - internal/hashing    算法注册表、Go 标准库适配、翻译自 OpenSSL 的 AVX2 SHA-2 汇编
 //   - internal/clipboard  剪贴板文本解析与比对
 //   - internal/format     展示层共用格式化（文件大小）
 //   - internal/platform   终端/控制台、等待按键、剪贴板读取、Windows 右键菜单
+//
+// 分工：CLI（本包）只做入口、参数解析、终端渲染、进度条与退出码；GUI（gui/）只做窗口/GDI 绘制
+// 与交互；两者都通过 internal/flow 获取结构化 Outcome（展示行、剪贴板核对状态），不做算法计算或
+// 匹配判定；hashing / compute / clipboard / checksum 是纯计算与解析引擎。
 //
 // 设计要点：
 //  1. 一次读盘：单读线程按 4 MB 分块读文件，把同一块广播给所有算法线程，

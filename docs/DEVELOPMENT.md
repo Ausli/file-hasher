@@ -70,39 +70,45 @@ amd64 且 CPU 支持 AVX2+BMI1+BMI2（操作系统保存了 YMM 状态）时，S
 
 ```text
 file-hasher/
-├── main.go / app.go          入口与流程编排（参数 → 菜单/帮助/计算 → 输出）
+├── main.go / app.go          CLI 入口与单文件流程编排（参数 → 菜单/帮助/调用 flow → 输出）
 ├── cli.go                    帮助文本与 CLI 参数解析包装
 ├── batch.go                  CLI 多文件生成/校验模式（-g/-c）的输出与退出码
 ├── output.go                 终端输出格式化（样式走 platform.Style）
 ├── progress.go               终端进度条（仅真实控制台绘制）
 ├── internal/
 │   ├── cliargs/              命令行参数解析（CLI 严格模式 / GUI 宽松模式共用）
-│   ├── flow/                 计算与剪贴板补算编排（主计算 → 补算/裸哈希依次匹配 → 汇总比对，CLI 与 GUI 共用）
+│   ├── flow/                 唯一高层接口：并发读剪贴板 + 主计算 → 补算/裸哈希依次匹配 → 结构化 Outcome（CLI 与 GUI 共用）
 │   ├── checksum/             校验清单解析/格式化（GNU sha256sum 与 BSD/OpenSSL 标签格式）、多文件生成与校验编排
 │   ├── compute/              计算管线：单读线程 + 每算法工作线程 + 读缓冲池（flow 底层，一次读盘多算法并行）
 │   ├── hashing/              算法注册表、Go 标准库适配（含 SHA-3）、BLAKE3 适配、翻译版 AVX2 SHA-2 汇编、CPU 特性检测、摘要状态机
 │   ├── blake3/               lukechampine.com/blake3 v1.5.3 的纯 Go 子集（仅 -tags purego 构建使用；见 UPSTREAM.md）
-│   ├── clipboard/            剪贴板文本解析、匹配调度（Matcher）与比对
+│   ├── clipboard/            剪贴板文本解析、核对判定（Compare）与匹配调度（Matcher）
 │   ├── format/               展示层共用格式化（文件大小）
 │   ├── benchutil/            基准辅助（随机文件生成、页缓存驱逐；benchsha256 基准共用）
 │   └── platform/             终端/控制台、等待按键、剪贴板读写、Windows 右键菜单（不依赖其它内部包）
-├── gui/                      Windows 图形界面版（Win32 GDI 自绘，windowsgui 子系统；非 Windows 为空 main）
+├── gui/                      Windows 图形界面壳（Win32 GDI 自绘，windowsgui 子系统；只负责窗口/绘制/交互/复制，不做计算；非 Windows 为空 main）
 ├── docs/                     文档与 README 界面截图（USAGE.md、USAGE.en.md、DEVELOPMENT.md、gui.png、gui-dark.png）
 ├── README.md / README.en.md  项目主页（中 / 英文，链接到 USAGE / DEVELOPMENT）
 ├── tools/genbench/           基准变体汇编生成器（go run ./tools/genbench）
 └── bench/openssl_bench.c     配对基准用的 OpenSSL 参考实现（仅 CI 基准工作流编译）
 ```
 
-依赖方向：main / gui（仅 Windows）→ internal/{cliargs,flow,checksum,format,compute,hashing,clipboard,platform}；
+依赖方向：main / gui（仅 Windows）→ internal/*；
 flow → compute / clipboard / hashing；checksum → compute / hashing；compute → hashing；clipboard → hashing（只用到算法名归一化与长度映射）；
 platform 不依赖其它内部包（右键菜单的算法列表由调用方传入），cliargs → hashing（只用到算法列表归一化）。
-CLI 与 GUI 只保留入口、参数解析调用与展示层适配，共享逻辑全部收敛在 internal/*。
+
+分工边界（入口壳只依赖接口，不拥有计算）：
+- CLI（根目录 package main）：只做参数解析调用、终端渲染（output.go / batch.go）、进度条、菜单/暂停与退出码；不实现算法计算、剪贴板解析或匹配判定。
+- GUI（gui/）：只做 Windows 窗口/GDI 绘制/主题布局/交互/复制与启动参数适配；不读取剪贴板、不合并算法、不判断匹配，只把 `flow.Outcome` 的 `Rows` 与 `ClipboardReport` 映射成窗口内容。
+- 应用服务层 internal/flow：唯一高层接口 `Run(Options) (Outcome, error)`，统一编排主计算、并发剪贴板读取/解析、补算/裸哈希依次匹配，返回结构化结果（`Rows` 展示行、`ClipboardReport` 核对状态、`Failed` 失败轮算法）。CLI 与 GUI 的行为差异只允许在展示层。
+- 计算引擎 internal/{hashing,compute,clipboard,checksum}：纯算法、读盘管线、解析与比对，不含界面概念。
+- 适配层 internal/{cliargs,format,platform}：参数、展示格式化、OS 交互。
 
 ## 工作原理
 
 1. `compute.File` 启动一个读线程 + 每个算法一个工作线程；读线程每读满一块（默认 4 MB）就把同一份数据发给所有工作线程，再读下一块（通道容量 2，内存有界），读盘与计算重叠；读缓冲循环复用（默认 4 块，引用计数归零后还给缓冲池），并按已知的 `fileSize` 裁剪（小文件块大小不超过文件大小、块数按需减少，避免白分配/清零 16 MB）。命令行版与 GUI 共用这条管线（GUI 通过可选的 `Progress` 回调驱动进度条）
 2. 每个工作线程用各自的哈希实例（AVX2 SHA-2、Go 标准库 SHA-3/MD5/SHA-1/CRC32 或 BLAKE3 库）增量更新，结束后输出大写十六进制
-3. 剪贴板文本用 O(n) 手写扫描（不用正则，避免超长/病态文本下的性能塌方）识别出 `(算法, 哈希)` 候选，与计算结果按算法比对（不区分大小写）；剪贴板读取/解析与哈希计算并发；常规摘要按 32..128 位十六进制解析，裸十六进制候选携带同长度算法列表（按常见度 SHA-2 → SHA-3 → BLAKE3），先比对已算结果，未命中由 `clipboard.Matcher` 按常见度每轮推进一个候选算法补算（同轮多个候选合并为一次读盘并行计算），命中即停；带前缀但未计算的算法（如 `sha1:xxxx`）在计算完成后于页缓存上直接补算；CRC32 等短摘要只接受带算法前缀且长度恰好的 8 位十六进制（裸 8 位不识别，避免误报）；主计算与补算/依次匹配的轮次编排统一由 `internal/flow` 完成，CLI 与 GUI 只通过回调更新进度条/阶段文字；一致的算法在输出时整行高亮
+3. 剪贴板文本用 O(n) 手写扫描（不用正则，避免超长/病态文本下的性能塌方）识别出 `(算法, 哈希)` 候选，与计算结果按算法比对（不区分大小写）；剪贴板读取/解析与哈希计算并发；常规摘要按 32..128 位十六进制解析，裸十六进制候选携带同长度算法列表（按常见度 SHA-2 → SHA-3 → BLAKE3），先比对已算结果，未命中由 `clipboard.Matcher` 按常见度每轮推进一个候选算法补算（同轮多个候选合并为一次读盘并行计算），命中即停；带前缀但未计算的算法（如 `sha1:xxxx`）在计算完成后于页缓存上直接补算；CRC32 等短摘要只接受带算法前缀且长度恰好的 8 位十六进制（裸 8 位不识别，避免误报）；主计算与补算/依次匹配的轮次编排、剪贴板读取/解析及核对状态统一由 `internal/flow` 完成并返回结构化 `Outcome`（`Rows` 展示行、`ClipboardReport`）；CLI 与 GUI 只通过 `OnRound`/`OnProgress` 回调更新进度条/阶段文字并渲染 `Outcome`，不各自判断匹配；一致的算法在输出时整行高亮
 4. 多文件校验清单模式（CLI `-g` / `-c`）由 `internal/checksum` 编排：`-g` 递归展开文件（不跟随目录内符号链接，排除 `-o` 输出文件自身），按文件级 worker 调用 `compute.File`（每个文件单算法，默认 SHA256），长度可推断算法的清单行写 GNU `sha256sum` 格式，SHA3/BLAKE3 等写 `ALGO (path) = hex` 标签格式；`-c` 解析 GNU/BSD 标签清单（UTF-8/UTF-16 BOM），相对路径相对清单所在目录解析，同一文件的多条校验项合并算法一次计算；生成与校验都在单进程内完成（避免每文件重复进程启动与 Windows 上 Go 本地时区懒加载的 ~30ms 固定开销），`-j` 控制文件级并发（默认 min(CPU核数, 8)），退出码 0/1 便于脚本判断
 
 ## 环境变量
