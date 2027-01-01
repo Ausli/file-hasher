@@ -1,0 +1,8 @@
+many-triple-g    j=4   internal=  644.0 MB/s  wall=  623.9 MB/s  cpu=7.91s
+many-triple-g    j=8   internal=  696.6 MB/s  wall=  670.7 MB/s  cpu=8.53s
+many-triple-g    j=16  internal=  721.1 MB/s  wall=  692.4 MB/s  cpu=8.28s
+many-triple-g    j=32  internal=  716.1 MB/s  wall=  685.9 MB/s  cpu=8.69s
+small-triple-g   j=4   internal=  474.1 MB/s  wall=  434.2 MB/s  cpu=2.73s
+small-triple-g   j=8   internal=  544.7 MB/s  wall=  490.9 MB/s  cpu=2.50s
+small-triple-g   j=16  internal=  544.7 MB/s  wall=  491.4 MB/s  cpu=2.70s
+small-triple-g   j=32  internal=  533.3 MB/s  wall=  482.2 MB/s  cpu=2.66s

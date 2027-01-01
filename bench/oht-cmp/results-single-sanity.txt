@@ -1,0 +1,4 @@
+
+===== 单文件 1GiB sanity（交替 5 轮，warm cache）=====
+[SHA-256] OHT median=383.3 MB/s (2.671s, cpu=2.92s) | FH internal=439.5 MB/s (2.330s, cpu=2.58s) wall=428.4 MB/s | FH/OHT internal=114.7% wall=111.8%
+[triple] OHT median=353.9 MB/s (2.893s, cpu=6.61s) | FH internal=408.0 MB/s (2.510s, cpu=5.84s) wall=399.6 MB/s | FH/OHT internal=115.3% wall=112.9%

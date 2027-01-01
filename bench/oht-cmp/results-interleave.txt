@@ -1,0 +1,12 @@
+SHA-256: OHT median=378.9 MB/s (cpu=2.92s) | FH internal median=435.7 MB/s wall=426.3 MB/s (cpu=2.61s) | FH/OHT internal=115.0%
+  OHT runs: 376.2 378.9 380.9 368.2 379.8 376.3 381.1
+  FH  runs: 433.9 435.7 432.1 439.5 439.5 433.9 435.7
+MD5: OHT median=708.9 MB/s (cpu=1.66s) | FH internal median=775.8 MB/s wall=744.3 MB/s (cpu=1.61s) | FH/OHT internal=109.4%
+  OHT runs: 708.9 709.4 716.2 707.1 707.6 712.9 706.1
+  FH  runs: 769.9 775.8 781.7 775.8 781.7 769.9 752.9
+SHA-512: OHT median=556.2 MB/s (cpu=2.02s) | FH internal median=656.4 MB/s wall=635.3 MB/s (cpu=1.86s) | FH/OHT internal=118.0%
+  OHT runs: 542.0 553.7 560.6 545.9 556.2 563.1 565.6
+  FH  runs: 664.9 656.4 636.0 644.0 664.9 656.4 656.4
+triple: OHT median=362.5 MB/s (cpu=6.31s) | FH internal median=416.3 MB/s wall=407.7 MB/s (cpu=5.75s) | FH/OHT internal=114.8%
+  OHT runs: 364.8 368.6 338.8 364.1 350.5 362.5 325.1
+  FH  runs: 416.3 418.0 412.9 393.8 414.6 421.4 416.3

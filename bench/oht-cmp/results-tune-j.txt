@@ -1,0 +1,24 @@
+many-sha256-g    j=2   internal=  609.5 MB/s  wall=  587.4 MB/s  cpu=3.23s
+many-sha256-g    j=4   internal=  890.4 MB/s  wall=  841.0 MB/s  cpu=4.02s
+many-sha256-g    j=8   internal=1,190.7 MB/s  wall=1,113.4 MB/s  cpu=4.50s
+many-sha256-g    j=16  internal=1,248.8 MB/s  wall=1,161.4 MB/s  cpu=4.70s
+many-sha256-g    j=32  internal=1,296.2 MB/s  wall=1,203.1 MB/s  cpu=4.55s
+
+many-triple-c    j=2   internal=  514.6 MB/s  wall=  499.6 MB/s  cpu=7.25s
+many-triple-c    j=4   internal=  648.1 MB/s  wall=  625.0 MB/s  cpu=8.03s
+many-triple-c    j=8   internal=  682.7 MB/s  wall=  660.4 MB/s  cpu=8.38s
+many-triple-c    j=16  internal=  701.4 MB/s  wall=  673.6 MB/s  cpu=8.28s
+many-triple-c    j=32  internal=  731.4 MB/s  wall=  702.7 MB/s  cpu=8.42s
+
+small-sha256-g   j=2   internal=  406.3 MB/s  wall=  375.1 MB/s  cpu=1.42s
+small-sha256-g   j=4   internal=  595.3 MB/s  wall=  526.5 MB/s  cpu=1.55s
+small-sha256-g   j=8   internal=  731.4 MB/s  wall=  635.6 MB/s  cpu=1.59s
+small-sha256-g   j=16  internal=  731.4 MB/s  wall=  641.3 MB/s  cpu=1.45s
+small-sha256-g   j=32  internal=  775.8 MB/s  wall=  674.0 MB/s  cpu=1.56s
+
+small-triple-c   j=2   internal=  304.8 MB/s  wall=  284.3 MB/s  cpu=2.73s
+small-triple-c   j=4   internal=  465.5 MB/s  wall=  426.6 MB/s  cpu=2.78s
+small-triple-c   j=8   internal=  533.3 MB/s  wall=  481.5 MB/s  cpu=2.55s
+small-triple-c   j=16  internal=  483.0 MB/s  wall=  438.0 MB/s  cpu=2.61s
+small-triple-c   j=32  internal=  533.3 MB/s  wall=  480.3 MB/s  cpu=2.58s
+

@@ -1,0 +1,32 @@
+===== 单文件 1 GiB: SHA-256 =====
+[big-sha256] OpenHashTab HashEngineBenchmark  algorithms=SHA-256  runs=7  path=File 0.bin
+     2.663 s     2.75 s of processor time      384.5 MB/s         0 files/s  1 files  1024.0 MB  0 failed  first after 2.663 s  all discovered after 0.001 s  1 opens  0 queries  1024 reads, 0 of them over at once
+     2.631 s     2.91 s of processor time      389.2 MB/s         0 files/s  1 files  1024.0 MB  0 failed  first after 2.631 s  all discovered after 0.002 s  1 opens  0 queries  1024 reads, 0 of them over at once
+     2.641 s     2.59 s of processor time      387.8 MB/s         0 files/s  1 files  1024.0 MB  0 failed  first after 2.641 s  all discovered after 0.001 s  1 opens  0 queries  1024 reads, 0 of them over at once
+     2.679 s     2.91 s of processor time      382.2 MB/s         0 files/s  1 files  1024.0 MB  0 failed  first after 2.679 s  all discovered after 0.001 s  1 opens  0 queries  1024 reads, 0 of them over at once
+     2.663 s     2.80 s of processor time      384.5 MB/s         0 files/s  1 files  1024.0 MB  0 failed  first after 2.663 s  all discovered after 0.001 s  1 opens  0 queries  1024 reads, 0 of them over at once
+     2.650 s     2.86 s of processor time      386.4 MB/s         0 files/s  1 files  1024.0 MB  0 failed  first after 2.650 s  all discovered after 0.001 s  1 opens  0 queries  1024 reads, 0 of them over at once
+     2.747 s     2.88 s of processor time      372.7 MB/s         0 files/s  1 files  1024.0 MB  0 failed  first after 2.747 s  all discovered after 0.001 s  1 opens  0 queries  1024 reads, 0 of them over at once
+  median 384.5 MB/s, best 389.2 MB/s
+[big-sha256] file-hasher  runs=7 size=1,024MB
+  wall(median)=2.444s  internal(median)=2.390s  cpu(median)=2.594s
+  internal throughput=428.5 MB/s   wall throughput=419.0 MB/s
+  wall runs: 2.420 2.387 2.449 2.467 2.444 2.456 2.408
+  internal runs: 2.370 2.330 2.390 2.410 2.390 2.400 2.360
+
+===== 单文件 1 GiB: MD5+SHA-256+SHA-512 =====
+[big-triple] OpenHashTab HashEngineBenchmark  algorithms=MD5,SHA-256,SHA-512  runs=7  path=File 0.bin
+     2.833 s     6.48 s of processor time      361.4 MB/s         0 files/s  1 files  1024.0 MB  0 failed  first after 2.833 s  all discovered after 0.001 s  1 opens  0 queries  1024 reads, 0 of them over at once
+     2.908 s     6.78 s of processor time      352.2 MB/s         0 files/s  1 files  1024.0 MB  0 failed  first after 2.908 s  all discovered after 0.001 s  1 opens  0 queries  1024 reads, 0 of them over at once
+     2.793 s     6.28 s of processor time      366.7 MB/s         0 files/s  1 files  1024.0 MB  0 failed  first after 2.793 s  all discovered after 0.001 s  1 opens  0 queries  1024 reads, 0 of them over at once
+     2.994 s     6.67 s of processor time      342.0 MB/s         0 files/s  1 files  1024.0 MB  0 failed  first after 2.994 s  all discovered after 0.002 s  1 opens  0 queries  1024 reads, 0 of them over at once
+     3.507 s     7.83 s of processor time      292.0 MB/s         0 files/s  1 files  1024.0 MB  0 failed  first after 3.507 s  all discovered after 0.001 s  1 opens  0 queries  1024 reads, 0 of them over at once
+     3.031 s     6.81 s of processor time      337.8 MB/s         0 files/s  1 files  1024.0 MB  0 failed  first after 3.031 s  all discovered after 0.001 s  1 opens  0 queries  1024 reads, 0 of them over at once
+     2.986 s     6.92 s of processor time      343.0 MB/s         0 files/s  1 files  1024.0 MB  0 failed  first after 2.986 s  all discovered after 0.001 s  1 opens  0 queries  1024 reads, 0 of them over at once
+  median 343.0 MB/s, best 366.7 MB/s
+[big-triple] file-hasher  runs=7 size=1,024MB
+  wall(median)=2.522s  internal(median)=2.470s  cpu(median)=5.656s
+  internal throughput=414.6 MB/s   wall throughput=406.1 MB/s
+  wall runs: 2.506 2.422 2.522 2.601 2.485 2.602 2.566
+  internal runs: 2.460 2.370 2.470 2.550 2.430 2.470 2.510
+

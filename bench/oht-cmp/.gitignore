@@ -1,0 +1,8 @@
+# 本地大体积产物与工具链，不入库
+/toolchain/
+/data/
+/out/
+/lists/
+# bin/ 仅归档基线 OpenHashTab HashEngineBenchmark.exe，其余本地产物忽略
+/bin/*
+!/bin/HashEngineBenchmark.exe

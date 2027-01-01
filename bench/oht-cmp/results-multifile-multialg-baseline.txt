@@ -1,0 +1,47 @@
+
+===== file-hasher 2027/1/1 17:13:56 vs OpenHashTab HashEngineBenchmark =====
+CPU=Intel(R) Core(TM) i5-9300H CPU @ 2.40GHz logical=8 RAM=31.9GB  rounds=7  (warm cache, alternating order)
+OpenHashTab commit: 2a44515
+
+[many-sha256-g] dataset=1024MB  OHT algorithms=SHA-256  FH kind=g
+  OpenHashTab : median=1,367.0 MB/s  elapsed(median)=0.749s  cpu(median)=4.80s
+  file-hasher : internal median=1,204.7 MB/s (0.850s, cpu=4.56s)  wall median=1,116.8 MB/s (0.917s)  FH/OHT internal=88.1%  FH/OHT wall=81.7%
+  OHT runs: 1,379.5 1,280.0 1,367.0 1,340.3 1,416.1 1,299.6 1,398.2
+  FH internal runs: 1,280.0 1,089.4 1,177.0 1,077.9 1,204.7 1,233.7 1,204.7
+  FH wall runs:     1,189.2 1,028.5 1,106.4 1,018.6 1,116.8 1,140.7 1,122.6
+
+[many-triple-c] dataset=1024MB  OHT algorithms=MD5,SHA-256,SHA-512  FH kind=c
+  OpenHashTab : median=751.1 MB/s  elapsed(median)=1.363s  cpu(median)=9.50s
+  file-hasher : internal median=706.2 MB/s (1.450s, cpu=8.55s)  wall median=679.0 MB/s (1.508s)  FH/OHT internal=94.0%  FH/OHT wall=90.4%
+  OHT runs: 751.1 703.7 763.1 713.5 773.7 757.1 741.4
+  FH internal runs: 691.9 711.1 691.9 701.4 716.1 706.2 716.1
+  FH wall runs:     667.7 683.4 666.7 677.4 691.5 679.0 689.2
+
+[many-triple-g] dataset=1024MB  OHT algorithms=MD5,SHA-256,SHA-512  FH kind=g
+  OpenHashTab : median=684.8 MB/s  elapsed(median)=1.495s  cpu(median)=9.83s
+  file-hasher : internal median=620.6 MB/s (1.650s, cpu=8.88s)  wall median=598.4 MB/s (1.711s)  FH/OHT internal=90.6%  FH/OHT wall=87.4%
+  OHT runs: 731.3 729.0 684.8 582.0 638.2 625.3 697.0
+  FH internal runs: 678.1 656.4 581.8 602.4 620.6 556.5 644.0
+  FH wall runs:     653.5 636.0 561.8 579.6 598.4 538.7 619.7
+
+[small-sha256-g] dataset=256MB  OHT algorithms=SHA-256  FH kind=g
+  OpenHashTab : median=1,137.4 MB/s  elapsed(median)=0.225s  cpu(median)=1.41s
+  file-hasher : internal median=775.8 MB/s (0.330s, cpu=1.56s)  wall median=651.5 MB/s (0.393s)  FH/OHT internal=68.2%  FH/OHT wall=57.3%
+  OHT runs: 931.3 1,213.8 1,106.1 1,187.4 1,104.0 1,137.4 1,303.4
+  FH internal runs: 775.8 673.7 775.8 656.4 775.8 775.8 691.9
+  FH wall runs:     673.1 598.3 651.5 578.6 660.6 667.6 605.4
+
+[small-triple-c] dataset=256MB  OHT algorithms=MD5,SHA-256,SHA-512  FH kind=c
+  OpenHashTab : median=625.7 MB/s  elapsed(median)=0.409s  cpu(median)=2.72s
+  file-hasher : internal median=502.0 MB/s (0.510s, cpu=2.72s)  wall median=454.3 MB/s (0.564s)  FH/OHT internal=80.2%  FH/OHT wall=72.6%
+  OHT runs: 627.6 650.5 618.0 622.1 665.3 548.5 625.7
+  FH internal runs: 483.0 492.3 502.0 544.7 492.3 512.0 522.4
+  FH wall runs:     444.2 424.3 454.3 491.7 450.8 461.4 478.2
+
+[small-triple-g] dataset=256MB  OHT algorithms=MD5,SHA-256,SHA-512  FH kind=g
+  OpenHashTab : median=613.9 MB/s  elapsed(median)=0.417s  cpu(median)=2.69s
+  file-hasher : internal median=512.0 MB/s (0.500s, cpu=2.70s)  wall median=461.1 MB/s (0.555s)  FH/OHT internal=83.4%  FH/OHT wall=75.1%
+  OHT runs: 606.8 628.7 613.9 647.6 595.7 566.5 632.9
+  FH internal runs: 483.0 522.4 512.0 522.4 433.9 492.3 522.4
+  FH wall runs:     437.0 473.1 461.1 474.9 400.5 444.1 471.4
+

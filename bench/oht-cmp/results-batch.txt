@@ -1,0 +1,40 @@
+===== 多文件 256 x 4 MiB = 1 GiB: MD5+SHA-256+SHA-512 =====
+[many-triple] OpenHashTab HashEngineBenchmark  algorithms=MD5,SHA-256,SHA-512  runs=7  path=many
+     1.369 s     9.36 s of processor time      748.1 MB/s       187 files/s  256 files  1024.0 MB  0 failed  first after 0.101 s  all discovered after 0.009 s  260 opens  8 queries  1024 reads, 0 of them over at once
+     1.353 s     9.30 s of processor time      756.8 MB/s       189 files/s  256 files  1024.0 MB  0 failed  first after 0.099 s  all discovered after 0.007 s  260 opens  8 queries  1024 reads, 0 of them over at once
+     1.311 s     9.28 s of processor time      781.1 MB/s       195 files/s  256 files  1024.0 MB  0 failed  first after 0.089 s  all discovered after 0.005 s  260 opens  8 queries  1024 reads, 0 of them over at once
+     1.311 s     9.38 s of processor time      781.3 MB/s       195 files/s  256 files  1024.0 MB  0 failed  first after 0.094 s  all discovered after 0.007 s  260 opens  8 queries  1024 reads, 0 of them over at once
+     1.350 s     9.52 s of processor time      758.8 MB/s       190 files/s  256 files  1024.0 MB  0 failed  first after 0.096 s  all discovered after 0.006 s  260 opens  8 queries  1024 reads, 0 of them over at once
+     1.365 s     9.27 s of processor time      750.3 MB/s       188 files/s  256 files  1024.0 MB  0 failed  first after 0.091 s  all discovered after 0.005 s  260 opens  8 queries  1024 reads, 0 of them over at once
+     1.320 s     9.28 s of processor time      775.5 MB/s       194 files/s  256 files  1024.0 MB  0 failed  first after 0.093 s  all discovered after 0.006 s  260 opens  8 queries  1024 reads, 0 of them over at once
+  median 758.8 MB/s, best 781.3 MB/s
+[many-triple] file-hasher 外部逐文件循环  files=256 total=1,024MB  passes=2
+  pass1: wall=23.23s  internal_sum=10.560s  cpu_sum=18.531s  internal_throughput=97.0 MB/s  wall_throughput=44.1 MB/s
+  pass2: wall=22.73s  internal_sum=10.330s  cpu_sum=17.375s  internal_throughput=99.1 MB/s  wall_throughput=45.0 MB/s
+
+===== 多文件 256 x 4 MiB = 1 GiB: SHA-256 =====
+[many-sha256] OpenHashTab HashEngineBenchmark  algorithms=SHA-256  runs=7  path=many
+     0.737 s     4.66 s of processor time     1388.5 MB/s       347 files/s  256 files  1024.0 MB  0 failed  first after 0.048 s  all discovered after 0.005 s  260 opens  8 queries  1024 reads, 0 of them over at once
+     0.680 s     4.98 s of processor time     1505.8 MB/s       376 files/s  256 files  1024.0 MB  0 failed  first after 0.052 s  all discovered after 0.006 s  260 opens  8 queries  1024 reads, 0 of them over at once
+     0.666 s     4.61 s of processor time     1537.0 MB/s       384 files/s  256 files  1024.0 MB  0 failed  first after 0.046 s  all discovered after 0.005 s  260 opens  8 queries  1024 reads, 0 of them over at once
+     0.668 s     4.41 s of processor time     1533.8 MB/s       383 files/s  256 files  1024.0 MB  0 failed  first after 0.047 s  all discovered after 0.006 s  260 opens  8 queries  1024 reads, 0 of them over at once
+     0.663 s     4.83 s of processor time     1544.4 MB/s       386 files/s  256 files  1024.0 MB  0 failed  first after 0.047 s  all discovered after 0.015 s  260 opens  8 queries  1024 reads, 0 of them over at once
+     0.752 s     4.75 s of processor time     1362.1 MB/s       341 files/s  256 files  1024.0 MB  0 failed  first after 0.041 s  all discovered after 0.005 s  260 opens  8 queries  1024 reads, 0 of them over at once
+     0.669 s     4.70 s of processor time     1530.1 MB/s       383 files/s  256 files  1024.0 MB  0 failed  first after 0.049 s  all discovered after 0.006 s  260 opens  8 queries  1024 reads, 0 of them over at once
+  median 1530.1 MB/s, best 1544.4 MB/s
+[many-sha256] file-hasher 外部逐文件循环  files=256 total=1,024MB  passes=1
+  pass1: wall=23.32s  internal_sum=10.410s  cpu_sum=15.172s  internal_throughput=98.4 MB/s  wall_throughput=43.9 MB/s
+
+===== 小文件 2048 x 128 KiB = 256 MiB: MD5+SHA-256+SHA-512 =====
+[small-triple] OpenHashTab HashEngineBenchmark  algorithms=MD5,SHA-256,SHA-512  runs=7  path=small
+     0.415 s     2.70 s of processor time      616.1 MB/s      4929 files/s  2048 files  256.0 MB  0 failed  first after 0.009 s  all discovered after 0.024 s  2070 opens  44 queries  2048 reads, 0 of them over at once
+     0.423 s     2.64 s of processor time      605.1 MB/s      4841 files/s  2048 files  256.0 MB  0 failed  first after 0.012 s  all discovered after 0.060 s  2070 opens  44 queries  2048 reads, 0 of them over at once
+     0.411 s     2.64 s of processor time      623.1 MB/s      4985 files/s  2048 files  256.0 MB  0 failed  first after 0.012 s  all discovered after 0.037 s  2070 opens  44 queries  2048 reads, 0 of them over at once
+     0.400 s     2.47 s of processor time      639.7 MB/s      5117 files/s  2048 files  256.0 MB  0 failed  first after 0.005 s  all discovered after 0.060 s  2070 opens  44 queries  2048 reads, 0 of them over at once
+     0.415 s     2.56 s of processor time      617.1 MB/s      4937 files/s  2048 files  256.0 MB  0 failed  first after 0.004 s  all discovered after 0.050 s  2070 opens  44 queries  2048 reads, 0 of them over at once
+     0.398 s     2.59 s of processor time      643.8 MB/s      5151 files/s  2048 files  256.0 MB  0 failed  first after 0.008 s  all discovered after 0.060 s  2070 opens  44 queries  2048 reads, 0 of them over at once
+     0.421 s     2.48 s of processor time      607.5 MB/s      4860 files/s  2048 files  256.0 MB  0 failed  first after 0.013 s  all discovered after 0.034 s  2070 opens  44 queries  2048 reads, 0 of them over at once
+  median 617.1 MB/s, best 643.8 MB/s
+[small-triple] file-hasher 外部逐文件循环  files=2048 total=256MB  passes=1
+  pass1: wall=158.89s  internal_sum=61.790s  cpu_sum=92.469s  internal_throughput=4.1 MB/s  wall_throughput=1.6 MB/s
+
