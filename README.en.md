@@ -2,7 +2,7 @@
 
 # file-hasher
 
-Single-file, zero-runtime-dependency file hash checker with automatic clipboard matching
+Zero-runtime-dependency file hash checker with clipboard matching and CLI checksum lists
 
 <p>
   <a href="https://github.com/Ausli/file-hasher/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/release/Ausli/file-hasher.svg?variant=outline&size=sm&font=jetbrains-mono&mode=dark&labelTextColor=e4e4e7&valueColor=60a5fa" /><img src="https://shieldcn.dev/github/release/Ausli/file-hasher.svg?variant=outline&size=sm&font=jetbrains-mono&mode=light&labelTextColor=0f172a&valueColor=2563eb" alt="Release" /></picture></a>
@@ -53,6 +53,8 @@ Download the archive for your platform from [Releases](https://github.com/Ausli/
 file-hasher setup.exe                     # default MD5 / SHA256 / SHA512 + clipboard matching
 file-hasher setup.exe -a SHA3-256,SHA256  # pick algorithms (SHA1, SHA-224/384, SHA3-*, BLAKE3, CRC32, ...)
 file-hasher setup.exe -a SHA256 -nopause  # scripting: don't wait for a key press at the end
+file-hasher -g dir/ -o SHA256SUMS         # generate a checksum file for files/directories (default SHA256)
+file-hasher -c SHA256SUMS                 # verify every listed file (exit 0 = all ok, 1 = failure)
 ```
 
 Windows context menu (no administrator rights; prefers the GUI when `file-hasher-gui.exe` sits next to it):

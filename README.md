@@ -2,7 +2,7 @@
 
 # file-hasher
 
-单文件、零运行时依赖、剪贴板自动比对的文件哈希校验工具
+零运行时依赖、剪贴板自动比对的文件哈希校验工具（单文件 + CLI 多文件校验清单）
 
 <p>
   <a href="https://github.com/Ausli/file-hasher/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/release/Ausli/file-hasher.svg?variant=outline&size=sm&font=jetbrains-mono&mode=dark&labelTextColor=e4e4e7&valueColor=60a5fa" /><img src="https://shieldcn.dev/github/release/Ausli/file-hasher.svg?variant=outline&size=sm&font=jetbrains-mono&mode=light&labelTextColor=0f172a&valueColor=2563eb" alt="Release" /></picture></a>
@@ -53,6 +53,8 @@
 file-hasher setup.exe                     # 默认计算 MD5 / SHA256 / SHA512 并对比剪贴板
 file-hasher setup.exe -a SHA3-256,SHA256  # 指定算法（含 SHA1、SHA-224/384、SHA3-*、BLAKE3、CRC32 等可选）
 file-hasher setup.exe -a SHA256 -nopause  # 脚本调用：结束不等待按键
+file-hasher -g dir/ -o SHA256SUMS         # 多文件/目录生成校验文件（默认 SHA256）
+file-hasher -c SHA256SUMS                 # 按校验文件逐文件校验（退出码 0=全过，1=有失败）
 ```
 
 Windows 右键菜单（无需管理员；同目录有 `file-hasher-gui.exe` 时自动优先调用 GUI）：

@@ -16,8 +16,10 @@ import (
 
 // Options 是解析后的选项。
 type Options struct {
-	File          string
+	File          string   // 单文件模式的路径（也是 Files 的第一个元素）
+	Files         []string // 位置参数/ -FilePath 按出现顺序收集；生成模式可多个，单文件模式校验后只允许一个
 	Algorithms    []string
+	AlgorithmsSet bool // 是否通过 -a 显式指定过算法
 	NoPause       bool
 	NoClipboard   bool
 	InstallMenu   bool
@@ -25,6 +27,12 @@ type Options struct {
 	MenuMode      string
 	ChunkBytes    int
 	Help          bool
+
+	Generate  bool   // -g：多文件生成校验文件模式
+	Check     bool   // -c <校验文件>：按校验文件逐项校验模式
+	CheckFile string // -c 指定的校验文件
+	Output    string // -o：生成模式的输出校验文件（空表示标准输出）
+	Jobs      int    // -j：多文件并发数（0 表示自动）
 }
 
 // Mode 选择解析的严格程度。
@@ -71,6 +79,46 @@ func isBufferSizeFlag(l string) bool {
 	return l == "-buffersize" || l == "--buffersize"
 }
 
+func isGenerateFlag(l string) bool {
+	switch l {
+	case "-g", "--g", "-gen", "--gen", "-generate", "--generate":
+		return true
+	}
+	return false
+}
+
+func isCheckFlag(l string) bool {
+	switch l {
+	case "-c", "--c", "-check", "--check", "-verify", "--verify":
+		return true
+	}
+	return false
+}
+
+func isOutputFlag(l string) bool {
+	switch l {
+	case "-o", "--o", "-out", "--out", "-output", "--output":
+		return true
+	}
+	return false
+}
+
+func isJobsFlag(l string) bool {
+	switch l {
+	case "-j", "--j", "-jobs", "--jobs":
+		return true
+	}
+	return false
+}
+
+func parseJobs(raw string) (int, bool) {
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 || n > 256 {
+		return 0, false
+	}
+	return n, true
+}
+
 // Parse 解析 args。兼容 PowerShell 版的命名参数（如右键注册表里的 `-FilePath "%1"`）：
 // -FilePath / -Path / -FullName / -File 都等价于位置参数；大小写不敏感，也支持 -Name=value 写法。
 func Parse(args []string, mode Mode) (*Options, error) {
@@ -79,13 +127,34 @@ func Parse(args []string, mode Mode) (*Options, error) {
 	var rawAlgs []string
 
 	setFile := func(v string) error {
-		if opts.File != "" {
-			if loose {
-				return nil // GUI 兼容模式：重复文件取第一个
-			}
-			return fmt.Errorf("只能指定一个文件: %s", v)
+		if len(opts.Files) > 0 && loose {
+			return nil // GUI 兼容模式：重复文件取第一个
 		}
-		opts.File = v
+		if opts.File == "" {
+			opts.File = v
+		}
+		opts.Files = append(opts.Files, v)
+		return nil
+	}
+	setCheckFile := func(v string) error {
+		if v == "" {
+			return errors.New("校验文件路径不能为空")
+		}
+		if opts.CheckFile != "" {
+			return fmt.Errorf("只能指定一个校验文件: %s", v)
+		}
+		opts.Check = true
+		opts.CheckFile = v
+		return nil
+	}
+	setOutput := func(v string) error {
+		if v == "" {
+			return errors.New("输出文件路径不能为空")
+		}
+		if opts.Output != "" {
+			return fmt.Errorf("只能指定一个输出文件: %s", v)
+		}
+		opts.Output = v
 		return nil
 	}
 	setBufBytes := func(raw string) error {
@@ -117,6 +186,54 @@ func Parse(args []string, mode Mode) (*Options, error) {
 			}
 		case lower == "-uninstall-menu" || lower == "--uninstall-menu" || lower == "-uninstallmenu" || lower == "-uninstall":
 			opts.UninstallMenu = true
+		case isGenerateFlag(lower):
+			if !loose {
+				opts.Generate = true
+			}
+		case isCheckFlag(lower):
+			if i+1 >= len(args) {
+				if loose {
+					continue
+				}
+				return nil, fmt.Errorf("参数 %s 后面缺少校验文件路径", a)
+			}
+			i++
+			if !loose {
+				if err := setCheckFile(args[i]); err != nil {
+					return nil, err
+				}
+			}
+		case isOutputFlag(lower):
+			if i+1 >= len(args) {
+				if loose {
+					continue
+				}
+				return nil, fmt.Errorf("参数 %s 后面缺少输出文件路径", a)
+			}
+			i++
+			if !loose {
+				if err := setOutput(args[i]); err != nil {
+					return nil, err
+				}
+			}
+		case isJobsFlag(lower):
+			if i+1 >= len(args) {
+				if loose {
+					continue
+				}
+				return nil, fmt.Errorf("参数 %s 后面缺少并发数", a)
+			}
+			i++
+			n, ok := parseJobs(args[i])
+			if !ok {
+				if loose {
+					continue
+				}
+				return nil, fmt.Errorf("并发数应为 1~256 的整数: %s", args[i])
+			}
+			if !loose {
+				opts.Jobs = n
+			}
 		case isFileFlag(lower):
 			if i+1 >= len(args) {
 				if loose {
@@ -178,6 +295,27 @@ func Parse(args []string, mode Mode) (*Options, error) {
 				if err := setBufBytes(v); err != nil {
 					return nil, err
 				}
+			case isCheckFlag(strings.ToLower(name)):
+				if !loose {
+					if err := setCheckFile(v); err != nil {
+						return nil, err
+					}
+				}
+			case isOutputFlag(strings.ToLower(name)):
+				if !loose {
+					if err := setOutput(v); err != nil {
+						return nil, err
+					}
+				}
+			case isJobsFlag(strings.ToLower(name)):
+				n, ok := parseJobs(v)
+				if !ok {
+					if !loose {
+						return nil, fmt.Errorf("并发数应为 1~256 的整数: %s", v)
+					}
+				} else if !loose {
+					opts.Jobs = n
+				}
 			default:
 				if !loose {
 					return nil, fmt.Errorf("未知参数: %s（用 -h 查看用法）", a)
@@ -203,12 +341,46 @@ func Parse(args []string, mode Mode) (*Options, error) {
 			return nil, err
 		}
 		opts.Algorithms = algs
+		opts.AlgorithmsSet = true
 	} else {
 		opts.Algorithms = hashing.DefaultAlgorithms() // 默认：MD5 + SHA256 + SHA512
 	}
-	if opts.File == "" {
-		if loose || (!opts.Help && !opts.InstallMenu && !opts.UninstallMenu) {
-			return nil, errors.New("缺少文件路径")
+	if opts.Generate && opts.Check {
+		return nil, errors.New("生成校验模式（-g）与校验模式（-c）不能同时使用")
+	}
+	if opts.Output != "" && !opts.Generate {
+		return nil, errors.New("参数 -o 只能与生成校验模式（-g）一起使用")
+	}
+	if opts.Generate {
+		if !opts.AlgorithmsSet {
+			opts.Algorithms = []string{"SHA256"}
+		}
+		if len(opts.Algorithms) != 1 {
+			return nil, errors.New("生成校验模式只支持单个算法（用 -a 指定，默认 SHA256）")
+		}
+	}
+	if opts.Check && opts.AlgorithmsSet && len(opts.Algorithms) != 1 {
+		return nil, errors.New("校验模式 -a 只支持指定一个算法（用于无算法前缀的清单行）")
+	}
+	if opts.Help {
+		return opts, nil
+	}
+	switch {
+	case opts.Generate:
+		if len(opts.Files) == 0 {
+			return nil, errors.New("生成校验模式需要至少一个文件或目录")
+		}
+	case opts.Check:
+		if len(opts.Files) > 0 {
+			return nil, fmt.Errorf("校验模式不接受额外文件参数: %s", opts.Files[0])
+		}
+	default:
+		if len(opts.Files) == 0 {
+			if loose || (!opts.Help && !opts.InstallMenu && !opts.UninstallMenu) {
+				return nil, errors.New("缺少文件路径")
+			}
+		} else if !loose && len(opts.Files) > 1 {
+			return nil, fmt.Errorf("只能指定一个文件: %s", opts.Files[1])
 		}
 	}
 	return opts, nil

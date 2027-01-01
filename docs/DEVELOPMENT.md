@@ -48,7 +48,7 @@ CI 配对实测（GitHub Actions Linux runner；同机 ABCCBA 正逆序配对，
 256 MB 文件，默认三算法（MD5 + SHA256 + SHA512），i5-9300H（4 核，无 SHA-NI）端到端约 0.69–0.80 s（受 CPU 频率/温度影响较大）；纯 Go+AVX2 路径与之前的 OpenSSL / 混合引擎实测差距在 ±3% 以内。
 
 - MD5 / SHA-1 / SHA-2 的单条消息是 Merkle–Damgård 串行链，SHA-3 的海绵结构同样串行，**单个文件的同一个算法无法拆到多核**；能并行的只有不同算法，所以总耗时 ≈ 最慢那个算法（通常是无 SHA-NI 时的 SHA-256 或 SHA-512）的单核速度
-- BLAKE3 已作为扩展算法提供（正常构建用 lukechampine.com/blake3 v1.5.3 的 AVX2/AVX-512/NEON 汇编；`-tags purego` 用内置的同源纯 Go 子集；摘要与标准 SHA-2 不兼容，不加入默认列表）；批量多文件时也可按文件并行
+- BLAKE3 已作为扩展算法提供（正常构建用 lukechampine.com/blake3 v1.5.3 的 AVX2/AVX-512/NEON 汇编；`-tags purego` 用内置的同源纯 Go 子集；摘要与标准 SHA-2 不兼容，不加入默认列表）；批量多文件时由 `-g`/`-c` 按文件级 worker 并行（默认 min(CPU核数, 8)）
 
 ### 3. 运行时调度策略
 
@@ -72,11 +72,13 @@ amd64 且 CPU 支持 AVX2+BMI1+BMI2（操作系统保存了 YMM 状态）时，S
 file-hasher/
 ├── main.go / app.go          入口与流程编排（参数 → 菜单/帮助/计算 → 输出）
 ├── cli.go                    帮助文本与 CLI 参数解析包装
+├── batch.go                  CLI 多文件生成/校验模式（-g/-c）的输出与退出码
 ├── output.go                 终端输出格式化（样式走 platform.Style）
 ├── progress.go               终端进度条（仅真实控制台绘制）
 ├── internal/
 │   ├── cliargs/              命令行参数解析（CLI 严格模式 / GUI 宽松模式共用）
 │   ├── flow/                 计算与剪贴板补算编排（主计算 → 补算/裸哈希依次匹配 → 汇总比对，CLI 与 GUI 共用）
+│   ├── checksum/             校验清单解析/格式化（GNU sha256sum 与 BSD/OpenSSL 标签格式）、多文件生成与校验编排
 │   ├── compute/              计算管线：单读线程 + 每算法工作线程 + 读缓冲池（flow 底层，一次读盘多算法并行）
 │   ├── hashing/              算法注册表、Go 标准库适配（含 SHA-3）、BLAKE3 适配、翻译版 AVX2 SHA-2 汇编、CPU 特性检测、摘要状态机
 │   ├── blake3/               lukechampine.com/blake3 v1.5.3 的纯 Go 子集（仅 -tags purego 构建使用；见 UPSTREAM.md）
@@ -91,8 +93,8 @@ file-hasher/
 └── bench/openssl_bench.c     配对基准用的 OpenSSL 参考实现（仅 CI 基准工作流编译）
 ```
 
-依赖方向：main / gui（仅 Windows）→ internal/{cliargs,flow,format,compute,hashing,clipboard,platform}；
-flow → compute / clipboard / hashing；compute → hashing；clipboard → hashing（只用到算法名归一化与长度映射）；
+依赖方向：main / gui（仅 Windows）→ internal/{cliargs,flow,checksum,format,compute,hashing,clipboard,platform}；
+flow → compute / clipboard / hashing；checksum → compute / hashing；compute → hashing；clipboard → hashing（只用到算法名归一化与长度映射）；
 platform 不依赖其它内部包（右键菜单的算法列表由调用方传入），cliargs → hashing（只用到算法列表归一化）。
 CLI 与 GUI 只保留入口、参数解析调用与展示层适配，共享逻辑全部收敛在 internal/*。
 
@@ -101,6 +103,7 @@ CLI 与 GUI 只保留入口、参数解析调用与展示层适配，共享逻�
 1. `compute.File` 启动一个读线程 + 每个算法一个工作线程；读线程每读满一块（默认 4 MB）就把同一份数据发给所有工作线程，再读下一块（通道容量 2，内存有界），读盘与计算重叠；读缓冲循环复用（默认 4 块，引用计数归零后还给缓冲池），并按已知的 `fileSize` 裁剪（小文件块大小不超过文件大小、块数按需减少，避免白分配/清零 16 MB）。命令行版与 GUI 共用这条管线（GUI 通过可选的 `Progress` 回调驱动进度条）
 2. 每个工作线程用各自的哈希实例（AVX2 SHA-2、Go 标准库 SHA-3/MD5/SHA-1/CRC32 或 BLAKE3 库）增量更新，结束后输出大写十六进制
 3. 剪贴板文本用 O(n) 手写扫描（不用正则，避免超长/病态文本下的性能塌方）识别出 `(算法, 哈希)` 候选，与计算结果按算法比对（不区分大小写）；剪贴板读取/解析与哈希计算并发；常规摘要按 32..128 位十六进制解析，裸十六进制候选携带同长度算法列表（按常见度 SHA-2 → SHA-3 → BLAKE3），先比对已算结果，未命中由 `clipboard.Matcher` 按常见度每轮推进一个候选算法补算（同轮多个候选合并为一次读盘并行计算），命中即停；带前缀但未计算的算法（如 `sha1:xxxx`）在计算完成后于页缓存上直接补算；CRC32 等短摘要只接受带算法前缀且长度恰好的 8 位十六进制（裸 8 位不识别，避免误报）；主计算与补算/依次匹配的轮次编排统一由 `internal/flow` 完成，CLI 与 GUI 只通过回调更新进度条/阶段文字；一致的算法在输出时整行高亮
+4. 多文件校验清单模式（CLI `-g` / `-c`）由 `internal/checksum` 编排：`-g` 递归展开文件（不跟随目录内符号链接，排除 `-o` 输出文件自身），按文件级 worker 调用 `compute.File`（每个文件单算法，默认 SHA256），长度可推断算法的清单行写 GNU `sha256sum` 格式，SHA3/BLAKE3 等写 `ALGO (path) = hex` 标签格式；`-c` 解析 GNU/BSD 标签清单（UTF-8/UTF-16 BOM），相对路径相对清单所在目录解析，同一文件的多条校验项合并算法一次计算；生成与校验都在单进程内完成（避免每文件重复进程启动与 Windows 上 Go 本地时区懒加载的 ~30ms 固定开销），`-j` 控制文件级并发（默认 min(CPU核数, 8)），退出码 0/1 便于脚本判断
 
 ## 环境变量
 

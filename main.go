@@ -3,10 +3,12 @@
 // 架构（分层，依赖方向：main / gui → internal/*）：
 //   - app.go              入口与流程编排（参数 → 菜单/帮助/计算 → 输出）
 //   - cli.go              命令行帮助文本（参数解析在 internal/cliargs）
+//   - batch.go            CLI 多文件校验清单模式（-g 生成 / -c 校验）的输出与退出码
 //   - output.go           终端输出格式化（样式走 platform.Style）
 //   - progress.go         终端进度条
 //   - internal/cliargs    命令行参数解析（CLI 严格模式 / GUI 宽松模式共用）
 //   - internal/flow       计算与剪贴板补算编排（主计算 → 补算/裸哈希依次匹配 → 汇总比对）
+//   - internal/checksum   校验清单解析/格式化与多文件生成、校验编排（CLI -g / -c）
 //   - internal/compute    计算管线：单读线程 + 每算法工作线程 + 读缓冲池（一次读盘，多算法并行）
 //   - internal/hashing    算法注册表、Go 标准库适配、翻译自 OpenSSL 的 AVX2 SHA-2 汇编
 //   - internal/clipboard  剪贴板文本解析与比对
@@ -66,6 +68,22 @@ func run() int {
 	if opts.UninstallMenu {
 		msg, err := platform.UninstallMenu()
 		return finishMenu(msg, err, "移除右键菜单失败", opts.NoPause)
+	}
+
+	if opts.Generate {
+		code := doGenerate(opts, start)
+		// 写标准输出时保持纯清单文本，不等待按键（重定向/管道不污染输出）。
+		if !opts.NoPause && opts.Output != "" && platform.StdoutIsConsole() {
+			pauseAtEnd()
+		}
+		return code
+	}
+	if opts.Check {
+		code := doVerify(opts, start)
+		if !opts.NoPause && platform.StdoutIsConsole() {
+			pauseAtEnd()
+		}
+		return code
 	}
 
 	code := doWork(opts, start)

@@ -61,6 +61,66 @@ func TestParseLoose(t *testing.T) {
 	}
 }
 
+func TestParseGenerateAndCheck(t *testing.T) {
+	opts, err := Parse([]string{"-g", "a.txt", "dir", "-o", "SHA256SUMS"}, Strict)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !opts.Generate || opts.Check || len(opts.Files) != 2 || opts.Files[0] != "a.txt" || opts.Files[1] != "dir" {
+		t.Fatalf("generate opts = %+v", opts)
+	}
+	if opts.Output != "SHA256SUMS" || opts.Algorithms[0] != "SHA256" || len(opts.Algorithms) != 1 || opts.AlgorithmsSet {
+		t.Fatalf("generate defaults = %+v", opts)
+	}
+
+	opts, err = Parse([]string{"-generate", "-a", "BLAKE3", "-o=out.sums", "-j", "4", "a", "b"}, Strict)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !opts.Generate || opts.Output != "out.sums" || opts.Jobs != 4 || !opts.AlgorithmsSet || opts.Algorithms[0] != "BLAKE3" {
+		t.Fatalf("generate opts = %+v", opts)
+	}
+
+	opts, err = Parse([]string{"-c", "SHA256SUMS"}, Strict)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !opts.Check || opts.Generate || opts.CheckFile != "SHA256SUMS" || opts.AlgorithmsSet || len(opts.Files) != 0 {
+		t.Fatalf("check opts = %+v", opts)
+	}
+
+	opts, err = Parse([]string{"-check=SUMS", "-a", "blake3"}, Strict)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !opts.Check || opts.CheckFile != "SUMS" || !opts.AlgorithmsSet || opts.Algorithms[0] != "BLAKE3" {
+		t.Fatalf("check opts = %+v", opts)
+	}
+
+	bad := [][]string{
+		{"-g"},                             // 没有输入
+		{"-g", "-a", "SHA256,MD5", "a"},    // 生成只支持单算法
+		{"-g", "-a", "SHA256", "-o"},       // 缺少 -o 值
+		{"-g", "-j", "0", "a"},             // 非法并发数
+		{"-g", "-c", "SUMS", "a"},          // 模式冲突
+		{"-o", "out", "a"},                 // -o 只能配合 -g
+		{"-c"},                             // 缺少校验文件
+		{"-c", "SUMS", "a"},                // 校验模式不接受额外文件
+		{"-c", "SUMS", "-a", "MD5,SHA256"}, // 校验模式 -a 只支持单算法
+	}
+	for _, args := range bad {
+		if _, err := Parse(args, Strict); err == nil {
+			t.Errorf("expected error for %q", args)
+		}
+	}
+
+	// GUI 宽松模式：忽略 -g/-c/-o/-j 等批量选项，但正确吃掉它们的值。
+	opts, err = Parse([]string{"-c", "SUMS", "-o", "out", "-j", "4", "x.bin"}, Loose)
+	if err != nil || opts.File != "x.bin" || opts.Check || opts.Output != "" || opts.Jobs != 0 {
+		t.Fatalf("loose batch flags = %+v, %v", opts, err)
+	}
+}
+
 func TestParseStrictUnknownFlag(t *testing.T) {
 	if _, err := Parse([]string{"x.bin", "-Bogus"}, Strict); err == nil {
 		t.Fatal("expected error for unknown flag after file")

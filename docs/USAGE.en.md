@@ -8,7 +8,7 @@ Back to [README](../README.en.md) · See [DEVELOPMENT.md](DEVELOPMENT.md) for im
 
 ## Contents
 
-[Quick start](#quick-start) · [Terminal output example](#terminal-output-example) · [Options](#options) · [Clipboard matching](#clipboard-matching) · [Windows GUI](#windows-gui) · [Windows context menu](#windows-context-menu) · [Environment variables](#environment-variables) · [Prebuilt releases](#prebuilt-releases) · [Build from source](#build-from-source) · [License](#license)
+[Quick start](#quick-start) · [Terminal output example](#terminal-output-example) · [Options](#options) · [Checksum lists (CLI)](#checksum-lists-cli) · [Clipboard matching](#clipboard-matching) · [Windows GUI](#windows-gui) · [Windows context menu](#windows-context-menu) · [Environment variables](#environment-variables) · [Prebuilt releases](#prebuilt-releases) · [Build from source](#build-from-source) · [License](#license)
 
 ## Quick start
 
@@ -16,7 +16,9 @@ Back to [README](../README.en.md) · See [DEVELOPMENT.md](DEVELOPMENT.md) for im
 file-hasher <file> [options]
 ```
 
-Computes `MD5`, `SHA256` and `SHA512` by default and matches them against the clipboard; use `-a` to pick `SHA1`, `SHA224`, `SHA384`, `SHA3-224`, `SHA3-256`, `SHA3-384`, `SHA3-512`, `BLAKE3`, `CRC32` (IEEE, non-cryptographic checksum) instead.
+Single-file mode computes `MD5`, `SHA256` and `SHA512` by default and matches them against the clipboard; use `-a` to pick `SHA1`, `SHA224`, `SHA384`, `SHA3-224`, `SHA3-256`, `SHA3-384`, `SHA3-512`, `BLAKE3`, `CRC32` (IEEE, non-cryptographic checksum) instead.
+
+The CLI also has checksum-list modes (CLI only; the GUI stays single-file): `file-hasher -g <file-or-dir>... [-o list]` generates a checksum file, and `file-hasher -c <checksum-file>` verifies each listed file.
 
 ## Terminal output example
 
@@ -50,10 +52,14 @@ SHA512  : DB3974A97F2407B7CAE1AE637C003068...
 | Option | Description | Default |
 | :--- | :--- | :--- |
 | `-FilePath <path>` | File path (positional argument also works, PowerShell style is accepted too) | — |
-| `-a`, `-Algorithms <list>` | Comma-separated algorithm list, e.g. `SHA1,SHA256` | `MD5,SHA256,SHA512` |
+| `-a`, `-Algorithms <list>` | Comma-separated algorithm list, e.g. `SHA1,SHA256`; `-g` accepts a single algorithm; `-c` optionally sets the algorithm for untagged lines | single-file `MD5,SHA256,SHA512`; generate `SHA256` |
 | `-b <MB>` | Read buffer size in MB (1–256) | `4` |
 | `-BufferSize <bytes>` | Read buffer size in bytes (4 KB–64 MB) | — |
-| `-noclipboard` | Skip reading the clipboard and matching | `false` |
+| `-g`, `-generate` | Generate checksum list mode: accepts multiple files/directories (directories are traversed recursively; symlinks are not followed) | `false` |
+| `-c`, `-check <checksum-file>` | Verify mode: check every listed file; exit 0 when all pass, 1 otherwise | — |
+| `-o`, `-output <path>` | Output path for generate mode; without it the list goes to stdout | stdout |
+| `-j`, `-jobs <N>` | Concurrent files for batch modes (1–256) | `min(CPU cores, 8)` |
+| `-noclipboard` | Skip reading the clipboard and matching (single-file mode) | `false` |
 | `-nopause` | Don't wait for a key press at the end (scripts / CI) | `false` |
 | `-install-menu [regular\|all]` | *Windows* — install or overwrite the context menu | `regular` |
 | `-uninstall-menu` | *Windows* — remove the context menu | — |
@@ -80,6 +86,51 @@ file-hasher firmware.bin -a CRC32
 # Script scenario: SHA256 only, no key press at the end
 file-hasher setup.exe -a SHA256 -nopause
 ```
+
+## Checksum lists (CLI)
+
+The GUI still handles a single file only; multi-file generation and verification are CLI features that reuse the same algorithms and hashing pipeline.
+
+### Generate a checksum file (`-g`)
+
+```sh
+# Files or directories (recursive) → SHA256 checksum list
+file-hasher -g a.zip b.zip dist/ -o SHA256SUMS
+
+# Without -o: pure list lines on stdout (no banner/colors/elapsed, no pause; pipe-friendly)
+file-hasher -g a.zip b.zip
+
+# Non-SHA-2 algorithms (SHA3-256, BLAKE3, ...) use tagged lines
+file-hasher -g dist/ -a BLAKE3 -o B3SUMS
+```
+
+- Default algorithm is `SHA256`; `-a` accepts only one algorithm in generate mode.
+- Format: `MD5`, `SHA1`, `SHA-224/256/384/512` and `CRC32` use GNU `sha256sum`-compatible lines (`<lowercase hex>  <path>`), so `SHA256SUMS` can be checked by external `sha256sum -c`; `SHA3-*` and `BLAKE3` (same hex length as SHA-2, not distinguishable by length) use tagged lines (`ALGO (<path>) = <hex>`).
+- Relative paths in the list are relative to the directory of the output file (or the current directory for stdout); absolute paths are used when a relative path is impossible (e.g. different drives); separators are normalized to `/`.
+- `-o` writes UTF-8 + LF (on Windows prefer `-o`: PowerShell's `>` writes UTF-16LE by default; our verifier reads UTF-16 BOM files, but other tools may not).
+- Directory traversal does not follow symlinks; the `-o` output file is excluded even when it sits inside a traversed directory.
+- If any file fails to read or format, no output file is written or overwritten; errors go to stderr and the exit code is 1.
+- Multiple files are hashed concurrently (default `min(CPU cores, 8)`, adjustable with `-j`); inside each file the pipeline remains one reader + one worker per algorithm.
+- `-g` to stdout does not pause in a terminal; writing `-o` keeps the usual terminal pause unless `-nopause` is given.
+
+### Verify against a checksum file (`-c`)
+
+```sh
+file-hasher -c SHA256SUMS
+file-hasher -c dist/SHA256SUMS -j 8 -nopause
+# Untagged list (e.g. a plain BLAKE3 list from another tool)
+file-hasher -c B3PLAIN -a BLAKE3
+```
+
+- Relative paths in the checksum file are resolved **relative to the checksum file's directory**, independent of the current working directory; absolute paths are used as-is.
+- Supported content:
+  - GNU style: `<hex>  <path>` (text mode), `<hex> *<path>` (binary marker), and GNU backslash escapes; untagged hashes are inferred from hex length (`MD5`, `SHA1`, `SHA224/256/384/512`, `CRC32`; when several algorithms share a length, SHA-2 wins, e.g. 64 hex → `SHA256`).
+  - BSD / OpenSSL tagged style: `ALGO (<path>) = <hex>`, e.g. `SHA256 (a.bin) = ...`, `SHA3-256 (a.bin) = ...`, `BLAKE3 (a.bin) = ...`, `CRC32 (a.bin) = ...`.
+  - Blank lines and `#` comments are ignored; UTF-8 (optional BOM) and UTF-16 LE/BE (with BOM) are accepted.
+- Optional `-a <algorithm>` sets the algorithm for untagged lines (e.g. a plain BLAKE3 list from another tool); a length mismatch is reported as an invalid line.
+- If the same file has several entries (e.g. MD5 and SHA256), the algorithms are grouped and the file is read once.
+- Per-entry output uses `✅` / `❌ mismatch` / `⚠️ missing or read error`, followed by a summary `passed / mismatch / missing / read error / invalid lines`; exit code is 0 only when there is at least one valid entry and no failures/invalid lines, otherwise 1.
+- Verify mode doesn't display modification times, so it avoids the per-process local-timezone initialization overhead of single-file mode; batch latency is dominated by reading and hashing.
 
 ## Clipboard matching
 
