@@ -14,7 +14,10 @@ import (
 	"flag"
 	"fmt"
 	"math"
+	"math/rand"
 	"os"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -73,6 +76,8 @@ type Row struct {
 	PeerMBps     float64 `json:"peer_mbps"`
 	UpperMBps    float64 `json:"upper_mbps,omitempty"`
 	Ratio        float64 `json:"ratio,omitempty"`
+	RatioCILow   float64 `json:"ratio_ci_low,omitempty"`
+	RatioCIHigh  float64 `json:"ratio_ci_high,omitempty"`
 	OursWallMBps float64 `json:"ours_wall_mbps,omitempty"`
 	WallRatio    float64 `json:"wall_ratio,omitempty"`
 }
@@ -138,6 +143,7 @@ func runParseOpenSSL(args []string) error {
 type opensslAlgoData struct {
 	summaries map[string]float64
 	pairs     map[string]float64
+	rounds    []map[string]float64
 }
 
 // parseOpenSSLOutput 解析 internal/hashing 配对基准的 -v 输出。
@@ -180,6 +186,13 @@ func parseOpenSSLOutput(raw string, env Environment) (PeerReport, error) {
 				}
 			}
 			get(current)
+		case strings.HasPrefix(line, "ROUND "):
+			if current != "" {
+				if vals := parseRoundValues(line); len(vals) > 0 {
+					st := get(current)
+					st.rounds = append(st.rounds, vals)
+				}
+			}
 		case strings.HasPrefix(line, "SUMMARY "):
 			algo, name, median, ok := parseSummaryLine(line, current)
 			if ok {
@@ -229,12 +242,19 @@ func parseOpenSSLOutput(raw string, env Environment) (PeerReport, error) {
 		if ratio <= 0 {
 			ratio = ours / peer
 		}
-		rows = append(rows, Row{
+		row := Row{
 			Algo:     e.algo,
 			OursMBps: round1(ours),
 			PeerMBps: round1(peer),
 			Ratio:    round4(ratio),
-		})
+		}
+		if series := pairedRatios(st.rounds, e.ours, "openssl"); len(series) >= 2 {
+			if lo, hi, ok := bootstrapMedianCI(series, 2000); ok {
+				row.RatioCILow = round4(lo)
+				row.RatioCIHigh = round4(hi)
+			}
+		}
+		rows = append(rows, row)
 	}
 	return PeerReport{Environment: env, Rows: rows}, nil
 }
@@ -321,6 +341,61 @@ func parseBool(s string) (bool, error) {
 		return false, nil
 	}
 	return false, fmt.Errorf("invalid bool %q", s)
+}
+
+// parseRoundValues 解析 ROUND 行中 name=value 形式的各实现吞吐（忽略轮次/算法名等无 = 的字段）。
+func parseRoundValues(line string) map[string]float64 {
+	vals := make(map[string]float64)
+	for _, f := range strings.Fields(line)[1:] {
+		name, num, ok := strings.Cut(f, "=")
+		if !ok {
+			continue
+		}
+		if v, err := strconv.ParseFloat(num, 64); err == nil {
+			vals[name] = v
+		}
+	}
+	return vals
+}
+
+// pairedRatios 从逐轮输出重建 a/b 的逐轮配对比值序列。
+func pairedRatios(rounds []map[string]float64, a, b string) []float64 {
+	out := make([]float64, 0, len(rounds))
+	for _, r := range rounds {
+		va, oka := r[a]
+		vb, okb := r[b]
+		if oka && okb && vb > 0 {
+			out = append(out, va/vb)
+		}
+	}
+	return out
+}
+
+// bootstrapMedianCI 对配对比值序列做固定种子 bootstrap，返回中位数的 95% 置信区间。
+// 固定种子与迭代次数保证同一份 raw 日志重复解析得到相同 CI。
+func bootstrapMedianCI(x []float64, iters int) (lo, hi float64, ok bool) {
+	if len(x) < 2 || iters <= 0 {
+		return 0, 0, false
+	}
+	rng := rand.New(rand.NewSource(1))
+	n := len(x)
+	buf := make([]float64, n)
+	meds := make([]float64, iters)
+	for i := 0; i < iters; i++ {
+		for j := 0; j < n; j++ {
+			buf[j] = x[rng.Intn(n)]
+		}
+		sort.Float64s(buf)
+		if n%2 == 1 {
+			meds[i] = buf[n/2]
+		} else {
+			meds[i] = (buf[n/2-1] + buf[n/2]) / 2
+		}
+	}
+	sort.Float64s(meds)
+	lo = meds[int(math.Floor(0.025*float64(iters-1)))]
+	hi = meds[int(math.Ceil(0.975*float64(iters-1)))]
+	return lo, hi, hi >= lo
 }
 
 // ---------- merge ----------
@@ -469,17 +544,17 @@ func RenderBlock(r *Report, lang string) string {
 			peerName += " " + v
 		}
 		if zh {
-			fmt.Fprintf(&b, "**核心哈希（AVX2 路径，对比 %s）**\n\n", peerName)
+			fmt.Fprintf(&b, "**核心哈希（AVX2 路径，对比 %s%s）**\n\n", peerName, cpuTag(r.OpenSSL.Environment, zh))
 			b.WriteString("| 算法 | file-hasher | " + peerName + " | 相对 |\n")
 			b.WriteString("| :--- | ---: | ---: | ---: |\n")
 		} else {
-			fmt.Fprintf(&b, "**Core hashing (AVX2 path vs %s)**\n\n", peerName)
+			fmt.Fprintf(&b, "**Core hashing (AVX2 path vs %s%s)**\n\n", peerName, cpuTag(r.OpenSSL.Environment, zh))
 			b.WriteString("| Algorithm | file-hasher | " + peerName + " | Relative |\n")
 			b.WriteString("| :--- | ---: | ---: | ---: |\n")
 		}
 		for _, row := range r.OpenSSL.Rows {
 			fmt.Fprintf(&b, "| %s | %s | %s | %s |\n",
-				algoLabel(row.Algo), fmtMBps(row.OursMBps), fmtMBps(row.PeerMBps), fmtPct(rowRatio(row)))
+				algoLabel(row.Algo), fmtMBps(row.OursMBps), fmtMBps(row.PeerMBps), fmtRelative(row))
 		}
 		b.WriteString("\n")
 	}
@@ -493,7 +568,7 @@ func RenderBlock(r *Report, lang string) string {
 			}
 		}
 		if zh {
-			b.WriteString("**Windows 端到端（对比 OpenHashTab）**\n\n")
+			b.WriteString("**Windows 端到端（对比 OpenHashTab" + cpuTag(r.OpenHashTab.Environment, zh) + "）**\n\n")
 			if hasUpper {
 				b.WriteString("| 场景 | 理论上界 | file-hasher | 上界占比 | OpenHashTab | 上界占比 | 相对 |\n")
 				b.WriteString("| :--- | ---: | ---: | ---: | ---: | ---: | ---: |\n")
@@ -502,7 +577,7 @@ func RenderBlock(r *Report, lang string) string {
 				b.WriteString("| :--- | ---: | ---: | ---: |\n")
 			}
 		} else {
-			b.WriteString("**Windows end-to-end (vs OpenHashTab)**\n\n")
+			b.WriteString("**Windows end-to-end (vs OpenHashTab" + cpuTag(r.OpenHashTab.Environment, zh) + ")**\n\n")
 			if hasUpper {
 				b.WriteString("| Scenario | Upper bound | file-hasher | % of bound | OpenHashTab | % of bound | Relative |\n")
 				b.WriteString("| :--- | ---: | ---: | ---: | ---: | ---: | ---: |\n")
@@ -528,14 +603,14 @@ func RenderBlock(r *Report, lang string) string {
 						label, fmtMBps(row.UpperMBps),
 						fmtMBps(row.OursMBps), fmtPct(row.OursMBps/row.UpperMBps),
 						fmtMBps(row.PeerMBps), fmtPct(row.PeerMBps/row.UpperMBps),
-						fmtPct(rowRatio(row)))
+						fmtRelative(row))
 				} else {
 					fmt.Fprintf(&b, "| %s | — | %s | — | %s | — | %s |\n",
-						label, fmtMBps(row.OursMBps), fmtMBps(row.PeerMBps), fmtPct(rowRatio(row)))
+						label, fmtMBps(row.OursMBps), fmtMBps(row.PeerMBps), fmtRelative(row))
 				}
 			} else {
 				fmt.Fprintf(&b, "| %s | %s | %s | %s |\n",
-					label, fmtMBps(row.OursMBps), fmtMBps(row.PeerMBps), fmtPct(rowRatio(row)))
+					label, fmtMBps(row.OursMBps), fmtMBps(row.PeerMBps), fmtRelative(row))
 			}
 		}
 		b.WriteString("\n")
@@ -624,17 +699,37 @@ func measurementNote(r *Report, zh bool) string {
 			return "测量于 " + r.Date + "；测量环境：" + strings.Join(common, sep) +
 				"；核心哈希：" + strings.Join(sslOnly, sep) +
 				"；Windows 端到端：" + strings.Join(ohtOnly, sep) +
-				"。比值为同机配对/交替测量中位数，与硬件无关；核心哈希为单线程纯内存 AVX2 微基准（CPU 支持 SHA-NI 时仍强制走 AVX2），端到端为生产调度路径且可能来自不同机器；绝对值请勿跨表比较，仅供参考。完整数据见 [开发与实现细节](docs/DEVELOPMENT.md#性能)。"
+				"。" + ratioLegend(true)
 		}
 		return "Measured on " + r.Date + "; environment: " + strings.Join(common, sep) +
 			"; core hashing: " + strings.Join(sslOnly, sep) +
 			"; Windows end-to-end: " + strings.Join(ohtOnly, sep) +
-			". Ratios are same-machine paired/interleaved medians and are hardware-independent; core hashing is a single-thread pure-memory AVX2 microbenchmark (AVX2 is forced even when SHA-NI is present), while end-to-end uses the production dispatch path and may run on a different machine; do not compare absolute MB/s across tables — values are for reference only. Full data in [DEVELOPMENT.md](docs/DEVELOPMENT.md#性能)."
+			". " + ratioLegend(false)
 	}
 	if zh {
-		return "测量于 " + r.Date + "；核心哈希：" + envParts(ssl, true, zh, sep) + "；Windows 端到端：" + envParts(oht, false, zh, sep) + "。比值为同机配对/交替测量中位数，与硬件无关；核心哈希为单线程纯内存 AVX2 微基准（CPU 支持 SHA-NI 时仍强制走 AVX2），端到端为生产调度路径且可能来自不同机器；绝对值请勿跨表比较，仅供参考。完整数据见 [开发与实现细节](docs/DEVELOPMENT.md#性能)。"
+		return "测量于 " + r.Date + "；核心哈希：" + envParts(ssl, true, zh, sep) + "；Windows 端到端：" + envParts(oht, false, zh, sep) + "。" + ratioLegend(true)
 	}
-	return "Measured on " + r.Date + "; core hashing: " + envParts(ssl, true, zh, sep) + "; Windows end-to-end: " + envParts(oht, false, zh, sep) + ". Ratios are same-machine paired/interleaved medians and are hardware-independent; core hashing is a single-thread pure-memory AVX2 microbenchmark (AVX2 is forced even when SHA-NI is present), while end-to-end uses the production dispatch path and may run on a different machine; do not compare absolute MB/s across tables — values are for reference only. Full data in [DEVELOPMENT.md](docs/DEVELOPMENT.md#性能)."
+	return "Measured on " + r.Date + "; core hashing: " + envParts(ssl, true, zh, sep) + "; Windows end-to-end: " + envParts(oht, false, zh, sep) + ". " + ratioLegend(false)
+}
+
+// cpuTag 把测量机器写进表题，提醒读者比值是硬件相关的（不是跨 CPU 常数）。
+func cpuTag(env Environment, zh bool) string {
+	if env.CPU == "" {
+		return ""
+	}
+	if zh {
+		return "；" + env.CPU
+	}
+	return "; " + env.CPU
+}
+
+// ratioLegend 是性能表脚注的共同尾部：说明列含义、±（95% CI）与 ≈（不显著）标记，
+// 并明确同机比值并非“硬件无关”（跨 CPU 微架构 / 虚拟化拓扑仍可能有系统差异）。
+func ratioLegend(zh bool) string {
+	if zh {
+		return "「相对」列以对比对象为 100%，± 为单次运行内逐轮配对 bootstrap 的 95% 置信区间半宽（百分点），≈ 表示该区间跨过 100%（本次运行内差异不显著）；跨运行/跨主机差异可能超出该区间，且比值随 CPU 微架构与虚拟化拓扑变化（表题标注本次测量的 CPU，跨 CPU 可差数个百分点、端到端可差十余个百分点），请勿视为跨硬件常数；核心哈希为单线程纯内存 AVX2 微基准（CPU 支持 SHA-NI 时仍强制走 AVX2），端到端为生产调度路径且来自共享 runner；绝对值请勿跨表比较，仅供参考。完整数据见 [开发与实现细节](docs/DEVELOPMENT.md#性能)。"
+	}
+	return "In the Relative column the peer counts as 100%; ± is the half-width of the 95% confidence interval from a paired-round bootstrap within this single run (percentage points), and ≈ marks intervals that cross 100% (not significant within this run). Run-to-run or host-level differences may exceed that interval, and ratios change with CPU microarchitecture and virtualization topology (each table title names the CPU used; cross-CPU shifts can reach several percentage points for core hashing and 10+ percentage points end-to-end), so do not treat them as hardware-independent constants. Core hashing is a single-thread pure-memory AVX2 microbenchmark (AVX2 is forced even when SHA-NI is present); end-to-end uses the production dispatch path on shared runners; do not compare absolute MB/s across tables — values are for reference only. Full data in [DEVELOPMENT.md](docs/DEVELOPMENT.md#性能)."
 }
 
 func shaNote(env Environment, zh bool) string {
@@ -720,6 +815,32 @@ func fmtMBps(v float64) string {
 
 func fmtPct(r float64) string {
 	return fmt.Sprintf("%.0f%%", math.Round(r*100))
+}
+
+// fmtRelative 渲染「相对」列：有 95% CI 时为“97% ± 0.2”，CI 跨过 100% 时前置 ≈；
+// 旧报告没有 CI 字段时退回纯百分比。
+func fmtRelative(row Row) string {
+	ratio := rowRatio(row)
+	if row.RatioCILow <= 0 || row.RatioCIHigh <= 0 {
+		return fmtPct(ratio)
+	}
+	half := (row.RatioCIHigh - row.RatioCILow) / 2 * 100
+	cell := fmtPct(ratio) + " ± " + fmtPP(half)
+	if row.RatioCILow <= 1 && row.RatioCIHigh >= 1 {
+		return "≈ " + cell
+	}
+	return cell
+}
+
+func fmtPP(v float64) string {
+	switch {
+	case v < 0.05:
+		return "<0.1"
+	case v < 1:
+		return fmt.Sprintf("%.1f", v)
+	default:
+		return fmt.Sprintf("%.0f", v)
+	}
 }
 
 func updateReadme(path, block string) error {

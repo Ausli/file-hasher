@@ -65,6 +65,74 @@ func TestParseOpenSSLOutput(t *testing.T) {
 	}
 }
 
+func TestParseOpenSSLOutputCI(t *testing.T) {
+	rounds := "ROUND 00 ours=429.0 ossl-asm=428.0 openssl=441.0\n" +
+		"ROUND 01 ours=432.0 ossl-asm=431.0 openssl=444.0\n" +
+		"ROUND 02 ours=430.0 ossl-asm=429.0 openssl=442.5\n" +
+		"ROUND 03 ours=431.0 ossl-asm=430.0 openssl=443.5\n"
+	raw := strings.Replace(sampleOpenSSLOutput,
+		"SUMMARY ours         median=430.8", rounds+"SUMMARY ours         median=430.8", 1)
+	report, err := parseOpenSSLOutput(raw, Environment{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := report.Rows[0]
+	if row.Algo != "SHA256" || row.RatioCILow <= 0 || row.RatioCIHigh <= row.RatioCILow {
+		t.Fatalf("SHA256 row missing bootstrap CI: %+v", row)
+	}
+	if row.RatioCILow >= 0.9726 || row.RatioCIHigh <= 0.9726 {
+		t.Fatalf("CI [%.4f, %.4f] should bracket ratio %.4f", row.RatioCILow, row.RatioCIHigh, row.Ratio)
+	}
+	// 未提供 ROUND 行的算法不应凭空生成 CI。
+	if report.Rows[1].RatioCILow != 0 || report.Rows[1].RatioCIHigh != 0 {
+		t.Errorf("SHA384 unexpectedly got CI: %+v", report.Rows[1])
+	}
+}
+
+func TestBootstrapMedianCI(t *testing.T) {
+	x := []float64{0.98, 0.99, 1.00, 1.01, 1.02}
+	lo, hi, ok := bootstrapMedianCI(x, 500)
+	if !ok || lo <= 0 || hi < lo || hi > 1.02 || lo > 1.0 {
+		t.Fatalf("bootstrapMedianCI = [%v, %v], ok=%v", lo, hi, ok)
+	}
+	if _, _, ok := bootstrapMedianCI([]float64{1}, 500); ok {
+		t.Error("single sample should not produce a CI")
+	}
+}
+
+func TestRenderBlockCI(t *testing.T) {
+	report := &Report{
+		Schema: schemaVersion,
+		OpenSSL: &PeerReport{
+			Environment: Environment{CPU: "CPU-X", OS: "Linux", OpenSSL: "1.0"},
+			Rows: []Row{
+				{Algo: "SHA256", OursMBps: 100, PeerMBps: 100, Ratio: 1.0, RatioCILow: 0.998, RatioCIHigh: 1.002},
+				{Algo: "SHA512", OursMBps: 98, PeerMBps: 100, Ratio: 0.98, RatioCILow: 0.975, RatioCIHigh: 0.985},
+			},
+		},
+	}
+	zh := RenderBlock(report, "zh")
+	for _, want := range []string{
+		"**核心哈希（AVX2 路径，对比 OpenSSL 1.0；CPU-X）**",
+		"| SHA-256 | 100 MB/s | 100 MB/s | ≈ 100% ± 0.2 |",
+		"| SHA-512 | 98 MB/s | 100 MB/s | 98% ± 0.5 |",
+	} {
+		if !strings.Contains(zh, want) {
+			t.Errorf("zh CI block missing %q\n%s", want, zh)
+		}
+	}
+	en := RenderBlock(report, "en")
+	for _, want := range []string{
+		"**Core hashing (AVX2 path vs OpenSSL 1.0; CPU-X)**",
+		"| SHA-256 | 100 MB/s | 100 MB/s | ≈ 100% ± 0.2 |",
+		"| SHA-512 | 98 MB/s | 100 MB/s | 98% ± 0.5 |",
+	} {
+		if !strings.Contains(en, want) {
+			t.Errorf("en CI block missing %q\n%s", want, en)
+		}
+	}
+}
+
 func TestParseOpenSSLOutputMissingOpenSSL(t *testing.T) {
 	raw := `BENCH go=go1.27.5 os=linux/amd64 avx2+bmi2=true sha_ni=true OPENSSL_ia32cap=""
 SUMMARY ours median=100.0 mean=100.0 min=100.0 max=100.0 MB/s
@@ -101,7 +169,7 @@ func TestRenderBlock(t *testing.T) {
 	}
 	zh := RenderBlock(report, "zh")
 	for _, want := range []string{
-		"**核心哈希（AVX2 路径，对比 OpenSSL 4.1.1）**",
+		"**核心哈希（AVX2 路径，对比 OpenSSL 4.1.1；i5-9300H）**",
 		"| SHA-256 | 431 MB/s | 455 MB/s | 97% |",
 		"| SHA-512 | 652 MB/s | 677 MB/s | 97% |",
 		"| 单文件 1 GiB · SHA-256 | 445 MB/s | 440 MB/s | 99% | 383 MB/s | 86% | 115% |",
@@ -111,6 +179,9 @@ func TestRenderBlock(t *testing.T) {
 		"OpenHashTab 2a44515",
 		"理论上界：同机同实现纯内存哈希上限",
 		"8 线程纯内存吞吐",
+		"± 为单次运行内逐轮配对 bootstrap 的 95% 置信区间半宽",
+		"≈ 表示该区间跨过 100%",
+		"比值随 CPU 微架构与虚拟化拓扑变化",
 	} {
 		if !strings.Contains(zh, want) {
 			t.Errorf("zh block missing %q\n%s", want, zh)
@@ -118,12 +189,14 @@ func TestRenderBlock(t *testing.T) {
 	}
 	en := RenderBlock(report, "en")
 	for _, want := range []string{
-		"**Core hashing (AVX2 path vs OpenSSL 4.1.1)**",
+		"**Core hashing (AVX2 path vs OpenSSL 4.1.1; i5-9300H)**",
 		"| SHA-256 | 431 MB/s | 455 MB/s | 97% |",
 		"| Scenario | Upper bound | file-hasher | % of bound | OpenHashTab | % of bound | Relative |",
 		"| Single 1 GiB · SHA-256 | 445 MB/s | 440 MB/s | 99% | 383 MB/s | 86% | 115% |",
 		"no SHA-NI",
 		"8-thread pure-memory throughput",
+		"± is the half-width of the 95% confidence interval",
+		"do not treat them as hardware-independent constants",
 	} {
 		if !strings.Contains(en, want) {
 			t.Errorf("en block missing %q\n%s", want, en)
@@ -146,12 +219,18 @@ func TestMeasurementNoteSharedHost(t *testing.T) {
 	if strings.Count(zh, "i5-9300H") != 1 || strings.Count(zh, "8 线程") != 1 {
 		t.Errorf("shared host fields should appear once:\n%s", zh)
 	}
+	if strings.Contains(zh, "与硬件无关") {
+		t.Errorf("footnote must not claim hardware-independence:\n%s", zh)
+	}
 	if !strings.Contains(zh, "测量环境：i5-9300H，8 线程，Windows，go1.27.5；核心哈希：无 SHA-NI，OpenSSL 4.1.1；Windows 端到端：OpenHashTab 2a44515") {
 		t.Errorf("unexpected zh footnote:\n%s", zh)
 	}
 	en := measurementNote(report, false)
 	if strings.Count(en, "i5-9300H") != 1 || strings.Count(en, "8 threads") != 1 {
 		t.Errorf("shared host fields should appear once (en):\n%s", en)
+	}
+	if strings.Contains(en, "hardware-independent;") || strings.Contains(en, "hardware-independent,") {
+		t.Errorf("footnote must not claim hardware-independence (en):\n%s", en)
 	}
 }
 

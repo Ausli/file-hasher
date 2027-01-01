@@ -16,25 +16,33 @@
         "algo": "SHA256",
         "ours_mbps": 458.5,
         "peer_mbps": 457.9,
-        "ratio": 1.0014
+        "ratio": 1.0014,
+        "ratio_ci_low": 0.9998,
+        "ratio_ci_high": 1.0028
       },
       {
         "algo": "SHA384",
         "ours_mbps": 710.5,
         "peer_mbps": 722.9,
-        "ratio": 0.983
+        "ratio": 0.983,
+        "ratio_ci_low": 0.9824,
+        "ratio_ci_high": 0.9837
       },
       {
         "algo": "SHA512",
         "ours_mbps": 709.6,
         "peer_mbps": 722.8,
-        "ratio": 0.982
+        "ratio": 0.982,
+        "ratio_ci_low": 0.9808,
+        "ratio_ci_high": 0.9831
       },
       {
         "algo": "MD5",
         "ours_mbps": 671.2,
         "peer_mbps": 677.4,
-        "ratio": 0.9906
+        "ratio": 0.9906,
+        "ratio_ci_low": 0.9902,
+        "ratio_ci_high": 0.9911
       }
     ]
   },
@@ -63,6 +71,8 @@
         "peer_mbps": 1462.7,
         "upper_mbps": 1510.7,
         "ratio": 0.9723,
+        "ratio_ci_low": 0.9687,
+        "ratio_ci_high": 0.9842,
         "ours_wall_mbps": 1387.4,
         "wall_ratio": 0.9485
       },
@@ -74,6 +84,8 @@
         "peer_mbps": 416.1,
         "upper_mbps": 674.1,
         "ratio": 1.2305,
+        "ratio_ci_low": 1.1036,
+        "ratio_ci_high": 1.3445,
         "ours_wall_mbps": 506.2,
         "wall_ratio": 1.2164
       },
@@ -85,6 +97,8 @@
         "peer_mbps": 3227.1,
         "upper_mbps": 5695.3,
         "ratio": 1.1752,
+        "ratio_ci_low": 0.7214,
+        "ratio_ci_high": 1.4203,
         "ours_wall_mbps": 3544.5,
         "wall_ratio": 1.0983
       },
@@ -96,6 +110,8 @@
         "peer_mbps": 609.1,
         "upper_mbps": 795.8,
         "ratio": 1.2932,
+        "ratio_ci_low": 1.2785,
+        "ratio_ci_high": 1.2979,
         "ours_wall_mbps": 772.5,
         "wall_ratio": 1.2683
       },
@@ -107,6 +123,8 @@
         "peer_mbps": 614,
         "upper_mbps": 795.8,
         "ratio": 1.2634,
+        "ratio_ci_low": 1.2539,
+        "ratio_ci_high": 1.2944,
         "ours_wall_mbps": 764.8,
         "wall_ratio": 1.2456
       },
@@ -118,6 +136,8 @@
         "peer_mbps": 2091,
         "upper_mbps": 5695.3,
         "ratio": 1.2243,
+        "ratio_ci_low": 1.1374,
+        "ratio_ci_high": 1.3762,
         "ours_wall_mbps": 2195.5,
         "wall_ratio": 1.05
       },
@@ -129,6 +149,8 @@
         "peer_mbps": 548.6,
         "upper_mbps": 795.8,
         "ratio": 1.2612,
+        "ratio_ci_low": 1.2094,
+        "ratio_ci_high": 1.2796,
         "ours_wall_mbps": 648.3,
         "wall_ratio": 1.1817
       },
@@ -140,6 +162,8 @@
         "peer_mbps": 556.8,
         "upper_mbps": 795.8,
         "ratio": 1.0947,
+        "ratio_ci_low": 1.0449,
+        "ratio_ci_high": 1.1285,
         "ours_wall_mbps": 572.5,
         "wall_ratio": 1.0283
       }

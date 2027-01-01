@@ -7,6 +7,11 @@
 #     -FileHasherExe path\to\file-hasher.exe `
 #     -WorkDir path\to\workdir -Rounds 5 -JsonOut oht.json
 #
+# Each scenario alternates the two tools for -Rounds rounds and reports the
+# median throughput/ratio plus a paired-per-round bootstrap 95% CI of the
+# ratio (ratio_ci_low / ratio_ci_high in the JSON), so readers can tell
+# significant differences from noise on shared runners.
+#
 # WorkDir layout (created automatically; existing data is reused):
 #   data/big/big.bin          1 GiB single file
 #   data/many/*.bin           256 x 4 MiB (1 GiB total)
@@ -66,11 +71,48 @@ function Invoke-Proc([string]$Exe, [string[]]$Argv) {
 }
 
 function Get-Median([double[]]$Values) {
-    $s = @($Values | Sort-Object)
-    $n = $s.Count
+    $n = $Values.Count
     if ($n -eq 0) { return [double]::NaN }
+    $s = [double[]]$Values.Clone()
+    [Array]::Sort($s)
     if ($n % 2 -eq 1) { return $s[($n - 1) / 2] }
     return ($s[$n / 2 - 1] + $s[$n / 2]) / 2
+}
+
+function Get-Quantile([double[]]$Values, [double]$Q) {
+    $n = $Values.Count
+    if ($n -eq 0) { return [double]::NaN }
+    $s = [double[]]$Values.Clone()
+    [Array]::Sort($s)
+    $pos = $Q * ($n - 1)
+    $lo = [int][math]::Floor($pos)
+    $hi = [int][math]::Ceiling($pos)
+    if ($lo -eq $hi) { return $s[$lo] }
+    return $s[$lo] + ($s[$hi] - $s[$lo]) * ($pos - $lo)
+}
+
+# Paired-round bootstrap: each resample keeps OHT and FH observations from the
+# same round together (the two are measured back-to-back in alternating order),
+# returning the 95% CI of median(FH) / median(OHT). Fixed seed keeps the report
+# reproducible for the same raw runs.
+function Get-BootstrapRatioCI([double[]]$OhtRates, [double[]]$FhRates, [int]$Iterations = 2000) {
+    $n = $OhtRates.Count
+    if ($n -lt 2 -or $n -ne $FhRates.Count) {
+        return @{ Low = [double]::NaN; High = [double]::NaN }
+    }
+    $rng = [System.Random]::new(20270101)
+    $ratios = [double[]]::new($Iterations)
+    $o = [double[]]::new($n)
+    $f = [double[]]::new($n)
+    for ($it = 0; $it -lt $Iterations; $it++) {
+        for ($i = 0; $i -lt $n; $i++) {
+            $j = $rng.Next($n)
+            $o[$i] = $OhtRates[$j]
+            $f[$i] = $FhRates[$j]
+        }
+        $ratios[$it] = (Get-Median $f) / (Get-Median $o)
+    }
+    return @{ Low = (Get-Quantile $ratios 0.025); High = (Get-Quantile $ratios 0.975) }
 }
 
 function Invoke-OhtOnce([string]$Algorithms, [string]$Path) {
@@ -242,14 +284,18 @@ foreach ($cfg in $configs) {
     $mw = Get-Median ([double[]]$fhWallRates)
     $ratio = $mi / $mo
     $wallRatio = $mw / $mo
+    $ci = Get-BootstrapRatioCI ([double[]]$ohtRates) ([double[]]$fhRates)
 
     Log ("  OpenHashTab : median={0:N1} MB/s" -f $mo)
     Log ("  file-hasher : internal median={0:N1} MB/s  wall median={1:N1} MB/s  FH/OHT internal={2:P1} wall={3:P1}" -f $mi, $mw, $ratio, $wallRatio)
+    if (-not [double]::IsNaN($ci.Low)) {
+        Log ("  ratio 95% CI: {0:P1} .. {1:P1}" -f $ci.Low, $ci.High)
+    }
     Log ("  OHT runs: " + (($ohtRates | ForEach-Object { '{0:N1}' -f $_ }) -join ' '))
     Log ("  FH internal runs: " + (($fhRates | ForEach-Object { '{0:N1}' -f $_ }) -join ' '))
     Log ''
 
-    $results += [ordered]@{
+    $row = [ordered]@{
         key             = $cfg.Key
         label_zh        = $cfg.LabelZh
         label_en        = $cfg.LabelEn
@@ -259,6 +305,11 @@ foreach ($cfg in $configs) {
         ours_wall_mbps  = [math]::Round($mw, 1)
         wall_ratio      = [math]::Round($wallRatio, 4)
     }
+    if (-not [double]::IsNaN($ci.Low) -and -not [double]::IsNaN($ci.High) -and $ci.High -gt $ci.Low) {
+        $row['ratio_ci_low'] = [math]::Round($ci.Low, 4)
+        $row['ratio_ci_high'] = [math]::Round($ci.High, 4)
+    }
+    $results += $row
 }
 
 $report = [ordered]@{
