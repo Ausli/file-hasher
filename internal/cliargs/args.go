@@ -351,13 +351,8 @@ func Parse(args []string, mode Mode) (*Options, error) {
 	if opts.Output != "" && !opts.Generate {
 		return nil, errors.New("参数 -o 只能与生成校验模式（-g）一起使用")
 	}
-	if opts.Generate {
-		if !opts.AlgorithmsSet {
-			opts.Algorithms = []string{"SHA256"}
-		}
-		if len(opts.Algorithms) != 1 {
-			return nil, errors.New("生成校验模式只支持单个算法（用 -a 指定，默认 SHA256）")
-		}
+	if opts.Generate && !opts.AlgorithmsSet {
+		opts.Algorithms = []string{"SHA256"}
 	}
 	if opts.Check && opts.AlgorithmsSet && len(opts.Algorithms) != 1 {
 		return nil, errors.New("校验模式 -a 只支持指定一个算法（用于无算法前缀的清单行）")

@@ -54,6 +54,7 @@ file-hasher setup.exe                     # default MD5 / SHA256 / SHA512 + clip
 file-hasher setup.exe -a SHA3-256,SHA256  # pick algorithms (SHA1, SHA-224/384, SHA3-*, BLAKE3, CRC32, ...)
 file-hasher setup.exe -a SHA256 -nopause  # scripting: don't wait for a key press at the end
 file-hasher -g dir/ -o SHA256SUMS         # generate a checksum file for files/directories (default SHA256)
+file-hasher -g dir/ -a MD5,SHA256,SHA512 -o CHECKSUMS  # multiple algorithms in one read (one line per algorithm per file)
 file-hasher -c SHA256SUMS                 # verify every listed file (exit 0 = all ok, 1 = failure)
 ```
 

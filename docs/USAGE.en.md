@@ -52,7 +52,7 @@ SHA512  : DB3974A97F2407B7CAE1AE637C003068...
 | Option | Description | Default |
 | :--- | :--- | :--- |
 | `-FilePath <path>` | File path (positional argument also works, PowerShell style is accepted too) | — |
-| `-a`, `-Algorithms <list>` | Comma-separated algorithm list, e.g. `SHA1,SHA256`; `-g` accepts a single algorithm; `-c` optionally sets the algorithm for untagged lines | single-file `MD5,SHA256,SHA512`; generate `SHA256` |
+| `-a`, `-Algorithms <list>` | Comma-separated algorithm list, e.g. `SHA1,SHA256`; `-g` may list several algorithms (each file is read once and all algorithms run in parallel); `-c` optionally sets the algorithm for untagged lines | single-file `MD5,SHA256,SHA512`; generate `SHA256` |
 | `-b <MB>` | Read buffer size in MB (1–256) | `4` |
 | `-BufferSize <bytes>` | Read buffer size in bytes (4 KB–64 MB) | — |
 | `-g`, `-generate` | Generate checksum list mode: accepts multiple files/directories (directories are traversed recursively; symlinks are not followed) | `false` |
@@ -102,10 +102,13 @@ file-hasher -g a.zip b.zip
 
 # Non-SHA-2 algorithms (SHA3-256, BLAKE3, ...) use tagged lines
 file-hasher -g dist/ -a BLAKE3 -o B3SUMS
+
+# Multiple algorithms in one read: one line per algorithm per file, in -a order
+file-hasher -g dist/ -a MD5,SHA256,SHA512 -o CHECKSUMS
 ```
 
-- Default algorithm is `SHA256`; `-a` accepts only one algorithm in generate mode.
-- Format: `MD5`, `SHA1`, `SHA-224/256/384/512` and `CRC32` use GNU `sha256sum`-compatible lines (`<lowercase hex>  <path>`), so `SHA256SUMS` can be checked by external `sha256sum -c`; `SHA3-*` and `BLAKE3` (same hex length as SHA-2, not distinguishable by length) use tagged lines (`ALGO (<path>) = <hex>`).
+- Default algorithm is `SHA256`; `-a` accepts multiple algorithms (e.g. `MD5,SHA256,SHA512`). Each file is read once and all requested algorithms are computed in parallel; lines are ordered by file, and within a file by `-a` order.
+- Format: `MD5`, `SHA1`, `SHA-224/256/384/512` and `CRC32` use GNU `sha256sum`-compatible lines (`<lowercase hex>  <path>`), so a single-algorithm `SHA256SUMS` can be checked by external `sha256sum -c`; `SHA3-*` and `BLAKE3` (same hex length as SHA-2, not distinguishable by length) use tagged lines (`ALGO (<path>) = <hex>`). Lists containing several algorithms should be verified with `file-hasher -c` (external `sha256sum` only accepts the algorithm and length it implements).
 - Relative paths in the list are relative to the directory of the output file (or the current directory for stdout); absolute paths are used when a relative path is impossible (e.g. different drives); separators are normalized to `/`.
 - `-o` writes UTF-8 + LF (on Windows prefer `-o`: PowerShell's `>` writes UTF-16LE by default; our verifier reads UTF-16 BOM files, but other tools may not).
 - Directory traversal does not follow symlinks; the `-o` output file is excluded even when it sits inside a traversed directory.

@@ -17,13 +17,14 @@ func printIndented(style platform.Style, format string, args ...any) {
 	platform.SetColor(styleDefault)
 }
 
-// doGenerate 执行 -g 生成校验文件模式：写出 sha256sum 兼容格式（无法按长度推断的算法用标签格式）。
+// doGenerate 执行 -g 生成校验文件模式：每个文件只读一次并计算全部请求算法，
+// 按文件顺序、每个文件内按 -a 顺序写出清单行（长度可推断的算法用 GNU 格式，其余用标签格式）。
 // 未指定 -o 时只向标准输出写清单行（不加标题/颜色/暂停），便于重定向或管道使用。
 func doGenerate(opts *options, start time.Time) int {
 	res, err := checksum.Generate(checksum.GenerateOptions{
 		Inputs:     opts.Files,
 		OutputPath: opts.Output,
-		Algorithm:  opts.Algorithms[0],
+		Algorithms: opts.Algorithms,
 		ChunkBytes: opts.ChunkBytes,
 		Jobs:       opts.Jobs,
 	})
@@ -41,8 +42,10 @@ func doGenerate(opts *options, start time.Time) int {
 
 	var b strings.Builder
 	for _, f := range res.Files {
-		b.WriteString(f.Line)
-		b.WriteByte('\n')
+		for _, h := range f.Hashes {
+			b.WriteString(h.Line)
+			b.WriteByte('\n')
+		}
 	}
 	content := b.String()
 
@@ -58,7 +61,7 @@ func doGenerate(opts *options, start time.Time) int {
 	printLine(styleGreen, fmt.Sprintf("✅ 已生成校验文件: %s", opts.Output))
 	platform.SetColor(styleDefault)
 	fmt.Printf("   算法: %s · 文件数: %d · 合计: %s · 耗时: %.2fs\n",
-		opts.Algorithms[0], len(res.Files), format.FileSize(res.TotalBytes), time.Since(start).Seconds())
+		strings.Join(opts.Algorithms, "、"), len(res.Files), format.FileSize(res.TotalBytes), time.Since(start).Seconds())
 	return 0
 }
 

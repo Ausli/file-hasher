@@ -136,6 +136,80 @@ func TestDoGenerateToStdout(t *testing.T) {
 			t.Errorf("entry = %+v", e)
 		}
 	}
+
+	// 多算法：每个文件按 -a 顺序输出多行。
+	opts, err = parseArgs([]string{"-g", hello, b, "-a", "MD5,SHA256"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out = captureStdout(t, func() { code = doGenerate(opts, time.Now()) })
+	if code != 0 {
+		t.Fatalf("multi code = %d, out=%q", code, out)
+	}
+	parsed = checksum.ParseText(out, "")
+	if len(parsed.Invalid) != 0 || len(parsed.Entries) != 4 {
+		t.Fatalf("multi parsed = %+v", parsed)
+	}
+	wantAlgs := []string{"MD5", "SHA256", "MD5", "SHA256"}
+	for i, want := range wantAlgs {
+		if parsed.Entries[i].Algorithm != want {
+			t.Errorf("entry[%d] algorithm = %s, want %s", i, parsed.Entries[i].Algorithm, want)
+		}
+	}
+	if parsed.Entries[0].Path != parsed.Entries[1].Path || parsed.Entries[2].Path != parsed.Entries[3].Path {
+		t.Errorf("multi entries not grouped by file: %+v", parsed.Entries)
+	}
+}
+
+func TestDoGenerateMultipleAlgorithms(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"a.txt", "b.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(helloTextForTest+name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sumPath := filepath.Join(dir, "ALLSUMS")
+	opts, err := parseArgs([]string{"-g", dir, "-a", "MD5,SHA256,SHA512", "-o", sumPath, "-j", "2", "-nopause"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var code int
+	out := captureStdout(t, func() { code = doGenerate(opts, time.Now()) })
+	if code != 0 {
+		t.Fatalf("code = %d, out=%s", code, out)
+	}
+	requireContains(t, out, "已生成校验文件", "MD5、SHA256、SHA512", "文件数: 2")
+
+	data, err := os.ReadFile(sumPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed := checksum.ParseText(string(data), "")
+	if len(parsed.Invalid) != 0 || len(parsed.Entries) != 6 {
+		t.Fatalf("parsed = %+v", parsed)
+	}
+	wantAlgs := []string{"MD5", "SHA256", "SHA512"}
+	for i := 0; i < len(parsed.Entries); i += 3 {
+		path := parsed.Entries[i].Path
+		for j, want := range wantAlgs {
+			e := parsed.Entries[i+j]
+			if e.Path != path || e.Algorithm != want {
+				t.Errorf("entries[%d..%d] = %+v", i, i+2, parsed.Entries[i:i+3])
+				break
+			}
+		}
+	}
+
+	// 生成的多算法清单直接交给校验模式：同一文件 3 个算法合并计算，全部通过。
+	vopts, err := parseArgs([]string{"-c", sumPath, "-j", "2", "-nopause"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out = captureStdout(t, func() { code = doVerify(vopts, time.Now()) })
+	if code != 0 {
+		t.Fatalf("verify code = %d, out=%s", code, out)
+	}
+	requireContains(t, out, "通过 6 / 不一致 0 / 缺失 0 / 读取失败 0")
 }
 
 func TestDoGenerateFailureKeepsExistingOutput(t *testing.T) {

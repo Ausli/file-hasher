@@ -81,6 +81,15 @@ func TestParseGenerateAndCheck(t *testing.T) {
 		t.Fatalf("generate opts = %+v", opts)
 	}
 
+	// -g 支持多个算法（保持传入顺序、去重）；每个文件一次读取计算全部算法。
+	opts, err = Parse([]string{"-g", "-a", "SHA256, MD5,sha256", "-o", "multi.sums", "a", "b"}, Strict)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !opts.Generate || len(opts.Algorithms) != 2 || opts.Algorithms[0] != "SHA256" || opts.Algorithms[1] != "MD5" {
+		t.Fatalf("generate multi-algorithm opts = %+v", opts)
+	}
+
 	opts, err = Parse([]string{"-c", "SHA256SUMS"}, Strict)
 	if err != nil {
 		t.Fatal(err)
@@ -99,7 +108,7 @@ func TestParseGenerateAndCheck(t *testing.T) {
 
 	bad := [][]string{
 		{"-g"},                             // 没有输入
-		{"-g", "-a", "SHA256,MD5", "a"},    // 生成只支持单算法
+		{"-g", "-a", "SHA256,NOPE", "a"},   // 未知算法
 		{"-g", "-a", "SHA256", "-o"},       // 缺少 -o 值
 		{"-g", "-j", "0", "a"},             // 非法并发数
 		{"-g", "-c", "SUMS", "a"},          // 模式冲突

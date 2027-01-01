@@ -30,7 +30,7 @@ func TestGenerateDirectory(t *testing.T) {
 	res, err := Generate(GenerateOptions{
 		Inputs:     []string{root},
 		OutputPath: sumPath,
-		Algorithm:  "SHA256",
+		Algorithms: []string{"SHA256"},
 		ChunkBytes: 1 << 20,
 		Jobs:       4,
 	})
@@ -54,15 +54,15 @@ func TestGenerateDirectory(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing a.txt in %+v", byPath)
 	}
-	if a.Line != strings.ToLower(sha256Hello)+"  a.txt" || a.Hex != sha256Hello {
+	if len(a.Hashes) != 1 || a.Hashes[0].Line != strings.ToLower(sha256Hello)+"  a.txt" || a.Hashes[0].Hex != sha256Hello {
 		t.Fatalf("a.txt entry = %+v", a)
 	}
 	b, ok := byPath["sub/b.txt"]
 	if !ok {
 		t.Fatalf("missing sub/b.txt in %+v", byPath)
 	}
-	if !strings.HasSuffix(b.Line, "  sub/b.txt") {
-		t.Fatalf("sub/b.txt line = %q", b.Line)
+	if len(b.Hashes) != 1 || !strings.HasSuffix(b.Hashes[0].Line, "  sub/b.txt") {
+		t.Fatalf("sub/b.txt line = %q", b.Hashes)
 	}
 }
 
@@ -71,24 +71,24 @@ func TestGenerateStdoutBaseDirAndTagged(t *testing.T) {
 	writeTestFile(t, filepath.Join(root, "a.txt"), helloText)
 	t.Chdir(root)
 
-	res, err := Generate(GenerateOptions{Inputs: []string{"a.txt"}, Algorithm: "MD5", Jobs: 1})
+	res, err := Generate(GenerateOptions{Inputs: []string{"a.txt"}, Algorithms: []string{"MD5"}, Jobs: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Files) != 1 || res.Files[0].Path != "a.txt" ||
-		res.Files[0].Line != strings.ToLower(md5Hello)+"  a.txt" {
+	if len(res.Files) != 1 || res.Files[0].Path != "a.txt" || len(res.Files[0].Hashes) != 1 ||
+		res.Files[0].Hashes[0].Line != strings.ToLower(md5Hello)+"  a.txt" {
 		t.Fatalf("MD5 stdout generate = %+v", res)
 	}
 
 	// 非 SHA-2 算法写标签格式并能被 ParseText 还原。
-	res, err = Generate(GenerateOptions{Inputs: []string{"a.txt"}, Algorithm: "BLAKE3", Jobs: 1})
+	res, err = Generate(GenerateOptions{Inputs: []string{"a.txt"}, Algorithms: []string{"BLAKE3"}, Jobs: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Files) != 1 || res.Files[0].Line != "BLAKE3 (a.txt) = "+strings.ToLower(blake3Hello) {
+	if len(res.Files) != 1 || len(res.Files[0].Hashes) != 1 || res.Files[0].Hashes[0].Line != "BLAKE3 (a.txt) = "+strings.ToLower(blake3Hello) {
 		t.Fatalf("BLAKE3 generate = %+v", res)
 	}
-	parsed := ParseText(res.Files[0].Line, "")
+	parsed := ParseText(res.Files[0].Hashes[0].Line, "")
 	if len(parsed.Entries) != 1 || parsed.Entries[0].Algorithm != "BLAKE3" {
 		t.Fatalf("tagged parse = %+v", parsed)
 	}
@@ -100,20 +100,89 @@ func TestGenerateDedupeAndErrors(t *testing.T) {
 	writeTestFile(t, file, helloText)
 
 	// 目录与其中的文件重复传入时去重。
-	res, err := Generate(GenerateOptions{Inputs: []string{root, file}, Algorithm: "SHA256", Jobs: 2})
+	res, err := Generate(GenerateOptions{Inputs: []string{root, file}, Algorithms: []string{"SHA256"}, Jobs: 2})
 	if err != nil || len(res.Files) != 1 {
 		t.Fatalf("dedupe = %+v, %v", res, err)
 	}
 
+	// 重复算法归一化去重，只输出一行。
+	res, err = Generate(GenerateOptions{Inputs: []string{file}, Algorithms: []string{"SHA256", "sha256"}, Jobs: 1})
+	if err != nil || len(res.Files) != 1 || len(res.Files[0].Hashes) != 1 {
+		t.Fatalf("algorithm dedupe = %+v, %v", res, err)
+	}
+
 	empty := t.TempDir()
-	if _, err := Generate(GenerateOptions{Inputs: []string{empty}, Algorithm: "SHA256"}); err == nil {
+	if _, err := Generate(GenerateOptions{Inputs: []string{empty}, Algorithms: []string{"SHA256"}}); err == nil {
 		t.Fatal("expected error for empty directory")
 	}
-	if _, err := Generate(GenerateOptions{Inputs: []string{filepath.Join(root, "nope.txt")}, Algorithm: "SHA256"}); err == nil {
+	if _, err := Generate(GenerateOptions{Inputs: []string{filepath.Join(root, "nope.txt")}, Algorithms: []string{"SHA256"}}); err == nil {
 		t.Fatal("expected error for missing input")
 	}
-	if _, err := Generate(GenerateOptions{Inputs: []string{file}, Algorithm: "SHA256,MD5"}); err == nil {
-		t.Fatal("expected error for multiple algorithms")
+	if _, err := Generate(GenerateOptions{Inputs: []string{file}, Algorithms: []string{"NOPE"}}); err == nil {
+		t.Fatal("expected error for unknown algorithm")
+	}
+	if _, err := Generate(GenerateOptions{Inputs: []string{file}}); err == nil {
+		t.Fatal("expected error for empty algorithm list")
+	}
+}
+
+func TestGenerateMultipleAlgorithms(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, "a.txt"), helloText)
+	writeTestFile(t, filepath.Join(root, "b.txt"), "second\n")
+	sumPath := filepath.Join(root, "ALLSUMS")
+
+	res, err := Generate(GenerateOptions{
+		Inputs:     []string{root},
+		OutputPath: sumPath,
+		Algorithms: []string{"MD5", "SHA256", "BLAKE3"},
+		Jobs:       2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Failures) != 0 || len(res.Files) != 2 {
+		t.Fatalf("files = %+v, failures = %+v", res.Files, res.Failures)
+	}
+	byPath := make(map[string]GeneratedFile)
+	for _, f := range res.Files {
+		byPath[f.Path] = f
+	}
+	a := byPath["a.txt"]
+	if len(a.Hashes) != 3 || a.Hashes[0].Algorithm != "MD5" || a.Hashes[1].Algorithm != "SHA256" || a.Hashes[2].Algorithm != "BLAKE3" {
+		t.Fatalf("a.txt hashes = %+v", a.Hashes)
+	}
+	wantLines := []string{
+		strings.ToLower(md5Hello) + "  a.txt",
+		strings.ToLower(sha256Hello) + "  a.txt",
+		"BLAKE3 (a.txt) = " + strings.ToLower(blake3Hello),
+	}
+	for i, want := range wantLines {
+		if a.Hashes[i].Line != want {
+			t.Errorf("a.txt hash[%d] line = %q, want %q", i, a.Hashes[i].Line, want)
+		}
+	}
+
+	// 生成的多算法清单可被 Verify 直接读取：每文件 3 条、分组一次计算、全部通过。
+	var b strings.Builder
+	for _, f := range res.Files {
+		for _, h := range f.Hashes {
+			b.WriteString(h.Line)
+			b.WriteByte('\n')
+		}
+	}
+	writeTestFile(t, sumPath, b.String())
+	vres, err := Verify(VerifyOptions{ChecksumFile: sumPath, ChunkBytes: 1 << 20, Jobs: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := vres.Counts()
+	if c.OK != 6 || c.Mismatch != 0 || c.Missing != 0 || c.ReadError != 0 || c.Invalid != 0 {
+		t.Fatalf("counts = %+v, items = %+v", c, vres.Items)
+	}
+	if len(vres.Items) != 6 || vres.Items[0].Entry.Path != "a.txt" || vres.Items[0].Entry.Algorithm != "MD5" ||
+		vres.Items[1].Entry.Algorithm != "SHA256" || vres.Items[2].Entry.Algorithm != "BLAKE3" {
+		t.Fatalf("verify items = %+v", vres.Items)
 	}
 }
 
@@ -126,7 +195,7 @@ func setupVerifyDir(t *testing.T) (dir, sumPath string) {
 	res, err := Generate(GenerateOptions{
 		Inputs:     []string{dir},
 		OutputPath: sumPath,
-		Algorithm:  "SHA256",
+		Algorithms: []string{"SHA256"},
 		ChunkBytes: 1 << 20,
 		Jobs:       2,
 	})
@@ -135,8 +204,10 @@ func setupVerifyDir(t *testing.T) (dir, sumPath string) {
 	}
 	var b strings.Builder
 	for _, f := range res.Files {
-		b.WriteString(f.Line)
-		b.WriteByte('\n')
+		for _, h := range f.Hashes {
+			b.WriteString(h.Line)
+			b.WriteByte('\n')
+		}
 	}
 	writeTestFile(t, sumPath, b.String())
 	return dir, sumPath

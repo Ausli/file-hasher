@@ -22,12 +22,18 @@ type Failure struct {
 	Err  error
 }
 
-// GeneratedFile 是生成模式中单个文件的产出。
+// GeneratedHash 是单个文件在某一种算法下的生成结果。
+type GeneratedHash struct {
+	Algorithm string // 归一化后的算法规范名
+	Hex       string // 大写十六进制
+	Line      string // 已格式化的清单行（不含换行）
+}
+
+// GeneratedFile 是生成模式中单个文件的产出，Hashes 按请求算法顺序排列。
 type GeneratedFile struct {
 	Path    string // 写入清单的路径（相对清单目录，/ 分隔）
 	AbsPath string
-	Hex     string
-	Line    string // 已格式化的清单行（不含换行）
+	Hashes  []GeneratedHash
 }
 
 // GenerateResult 是生成模式的汇总结果。
@@ -41,17 +47,19 @@ type GenerateResult struct {
 type GenerateOptions struct {
 	Inputs     []string // 输入文件或目录；目录递归遍历
 	OutputPath string   // 输出校验文件路径；空表示写标准输出（基准目录为当前目录）
-	Algorithm  string   // 单一算法
+	Algorithms []string // 算法列表；每个文件只读一次并并行计算全部算法
 	ChunkBytes int
 	Jobs       int // 并发文件数；0 表示自动（min(CPU核数, 8)）
 }
 
 // Generate 展开输入并计算多文件摘要，返回按输入顺序排列的清单行。
+// 每个文件只调用一次 compute.File（单读线程 + 每算法工作线程）计算全部算法，
+// 同一文件的清单行按请求算法顺序排列。
 // 单个文件读取失败不会中止其它文件的计算，而是记录到 Failures，由调用方决定是否写出清单。
 func Generate(opts GenerateOptions) (GenerateResult, error) {
-	algo, ok := hashing.NormalizeName(opts.Algorithm)
-	if !ok {
-		return GenerateResult{}, fmt.Errorf("不支持的算法: %s", opts.Algorithm)
+	algs, err := hashing.NormalizeAlgorithmList(opts.Algorithms)
+	if err != nil {
+		return GenerateResult{}, err
 	}
 	chunk := opts.ChunkBytes
 	if chunk <= 0 {
@@ -90,7 +98,7 @@ func Generate(opts GenerateOptions) (GenerateResult, error) {
 		recorded[i] = filepath.ToSlash(rel)
 	}
 
-	results := make([]compute.Result, len(files))
+	results := make([][]compute.Result, len(files))
 	errs := make([]error, len(files))
 	sizes := make([]int64, len(files))
 	parallel(len(files), resolveWorkers(opts.Jobs, len(files)), func(i int) {
@@ -107,22 +115,24 @@ func Generate(opts GenerateOptions) (GenerateResult, error) {
 		res, err := compute.File(compute.Options{
 			Path:       files[i],
 			FileSize:   info.Size(),
-			Algorithms: []string{algo},
+			Algorithms: algs,
 			ChunkSize:  chunk,
 		})
 		if err != nil {
 			errs[i] = err
 			return
 		}
-		if len(res) != 1 {
+		if len(res) != len(algs) {
 			errs[i] = errors.New("计算结果数量异常")
 			return
 		}
-		if res[0].Err != nil {
-			errs[i] = res[0].Err
-			return
+		for _, r := range res {
+			if r.Err != nil {
+				errs[i] = fmt.Errorf("%s: %w", r.Name, r.Err)
+				return
+			}
 		}
-		results[i] = res[0]
+		results[i] = res
 	})
 
 	var out GenerateResult
@@ -131,17 +141,35 @@ func Generate(opts GenerateOptions) (GenerateResult, error) {
 			out.Failures = append(out.Failures, Failure{Path: files[i], Err: errs[i]})
 			continue
 		}
-		line, err := FormatLine(algo, results[i].Hex, recorded[i])
-		if err != nil {
-			out.Failures = append(out.Failures, Failure{Path: files[i], Err: err})
+		hexByAlgo := make(map[string]string, len(results[i]))
+		for _, r := range results[i] {
+			hexByAlgo[r.Name] = r.Hex
+		}
+		hashes := make([]GeneratedHash, 0, len(algs))
+		failed := false
+		for _, algo := range algs {
+			hex, ok := hexByAlgo[algo]
+			if !ok {
+				out.Failures = append(out.Failures, Failure{Path: files[i], Err: fmt.Errorf("未得到算法 %s 的摘要", algo)})
+				failed = true
+				break
+			}
+			line, err := FormatLine(algo, hex, recorded[i])
+			if err != nil {
+				out.Failures = append(out.Failures, Failure{Path: files[i], Err: err})
+				failed = true
+				break
+			}
+			hashes = append(hashes, GeneratedHash{Algorithm: algo, Hex: hex, Line: line})
+		}
+		if failed {
 			continue
 		}
 		out.TotalBytes += sizes[i]
 		out.Files = append(out.Files, GeneratedFile{
 			Path:    recorded[i],
 			AbsPath: files[i],
-			Hex:     results[i].Hex,
-			Line:    line,
+			Hashes:  hashes,
 		})
 	}
 	return out, nil

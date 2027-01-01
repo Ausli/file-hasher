@@ -33,7 +33,7 @@ func printHelp() {
               剪贴板里带前缀但未计算的算法会自动加入本次计算。
   -FilePath <路径>         文件路径（位置参数亦可）
   -a, -Algorithms <列表>   指定要计算的算法，如 -a SHA1,SHA256
-                           -g 生成模式：默认 SHA256，只支持单个算法
+                           -g 生成模式：默认 SHA256；可指定多个算法（每个文件一次读取并行计算全部算法）
                            -c 校验模式：可选，用于没有算法前缀的清单行（默认按摘要长度推断 SHA-2）
   -g, -generate            生成校验文件模式：支持多个文件参数，目录会递归遍历
                            默认写标准输出（纯清单文本，可直接重定向）；-o 指定输出文件
@@ -61,6 +61,7 @@ func printHelp() {
   file-hasher -g . -o SHA256SUMS                      # 递归当前目录生成 SHA256 校验文件
   file-hasher -g a.zip b.zip -o SHA256SUMS             # 多文件生成校验文件
   file-hasher -g a.zip b.zip -a BLAKE3 -o BLAKE3SUMS    # 非 SHA-2 算法写成标签格式
+  file-hasher -g dir -a MD5,SHA256,SHA512 -o CHECKSUMS # 一次读取生成多算法清单（每文件每算法一行）
   file-hasher -c SHA256SUMS                            # 按清单逐文件校验（退出码 0=全过，1=有失败）
   file-hasher -c SHA256SUMS -j 8 -nopause
   file-hasher -g dir -a SHA256 -o SHA256SUMS           # 标准 sha256sum 格式，外部 sha256sum -c 也可复核

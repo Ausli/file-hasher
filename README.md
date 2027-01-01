@@ -54,6 +54,7 @@ file-hasher setup.exe                     # 默认计算 MD5 / SHA256 / SHA512 �
 file-hasher setup.exe -a SHA3-256,SHA256  # 指定算法（含 SHA1、SHA-224/384、SHA3-*、BLAKE3、CRC32 等可选）
 file-hasher setup.exe -a SHA256 -nopause  # 脚本调用：结束不等待按键
 file-hasher -g dir/ -o SHA256SUMS         # 多文件/目录生成校验文件（默认 SHA256）
+file-hasher -g dir/ -a MD5,SHA256,SHA512 -o CHECKSUMS  # 一次读取生成多算法清单（每文件每算法一行）
 file-hasher -c SHA256SUMS                 # 按校验文件逐文件校验（退出码 0=全过，1=有失败）
 ```
 
