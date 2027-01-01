@@ -65,6 +65,36 @@ file-hasher.exe -install-menu             # 安装（默认 regular；加 all �
 file-hasher.exe -uninstall-menu           # 卸载
 ```
 
+## 性能
+
+同机配对 / 交替测量中位数，表中为相对吞吐（>100% 表示快于对比对象）。
+
+<!-- bench:start -->
+**核心哈希（AVX2 路径，对比 OpenSSL 4.1.1）**
+
+| 算法 | file-hasher | OpenSSL 4.1.1 | 相对 |
+| :--- | ---: | ---: | ---: |
+| SHA-256 | 431 MB/s | 455 MB/s | 97% |
+| SHA-384 | 654 MB/s | 669 MB/s | 98% |
+| SHA-512 | 652 MB/s | 677 MB/s | 97% |
+| MD5 | 768 MB/s | 756 MB/s | 102% |
+
+**Windows 端到端（对比 OpenHashTab）**
+
+| 场景 | file-hasher | OpenHashTab | 相对 |
+| :--- | ---: | ---: | ---: |
+| 单文件 1 GiB · SHA-256 | 440 MB/s | 383 MB/s | 115% |
+| 单文件 1 GiB · 三算法 | 408 MB/s | 354 MB/s | 115% |
+| 多文件 1 GiB · SHA-256 `-g` | 1679 MB/s | 1420 MB/s | 118% |
+| 多文件 1 GiB · 三算法 `-g` | 800 MB/s | 702 MB/s | 114% |
+| 多文件 1 GiB · 三算法 `-c` | 853 MB/s | 739 MB/s | 115% |
+| 小文件 256 MiB · SHA-256 `-g` | 1113 MB/s | 1098 MB/s | 101% |
+| 小文件 256 MiB · 三算法 `-g` | 692 MB/s | 623 MB/s | 111% |
+| 小文件 256 MiB · 三算法 `-c` | 569 MB/s | 601 MB/s | 95% |
+
+<sub>测量于 2027-01-01；核心哈希：i5-9300H，8 线程，Windows，无 SHA-NI，go1.27.5，OpenSSL 4.1.1；Windows 端到端：i5-9300H，8 线程，Windows，go1.27.5，OpenHashTab 2a44515。比值为同机配对/交替测量中位数，与硬件无关；绝对值仅供参考。完整数据见 [开发与实现细节](docs/DEVELOPMENT.md#性能)。</sub>
+<!-- bench:end -->
+
 ## 文档
 
 - [完整使用说明](docs/USAGE.md) — 全部参数、GUI 快捷键、剪贴板规则、手动注册表、`HASH_DEBUG=1`、源码编译

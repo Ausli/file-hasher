@@ -65,6 +65,36 @@ file-hasher.exe -install-menu             # install (default regular; add all fo
 file-hasher.exe -uninstall-menu           # remove
 ```
 
+## Performance
+
+Same-machine paired / interleaved medians; relative throughput (>100% means faster than the compared tool).
+
+<!-- bench:start -->
+**Core hashing (AVX2 path vs OpenSSL 4.1.1)**
+
+| Algorithm | file-hasher | OpenSSL 4.1.1 | Relative |
+| :--- | ---: | ---: | ---: |
+| SHA-256 | 431 MB/s | 455 MB/s | 97% |
+| SHA-384 | 654 MB/s | 669 MB/s | 98% |
+| SHA-512 | 652 MB/s | 677 MB/s | 97% |
+| MD5 | 768 MB/s | 756 MB/s | 102% |
+
+**Windows end-to-end (vs OpenHashTab)**
+
+| Scenario | file-hasher | OpenHashTab | Relative |
+| :--- | ---: | ---: | ---: |
+| Single 1 GiB · SHA-256 | 440 MB/s | 383 MB/s | 115% |
+| Single 1 GiB · triple | 408 MB/s | 354 MB/s | 115% |
+| Many files 1 GiB · SHA-256 `-g` | 1679 MB/s | 1420 MB/s | 118% |
+| Many files 1 GiB · triple `-g` | 800 MB/s | 702 MB/s | 114% |
+| Many files 1 GiB · triple `-c` | 853 MB/s | 739 MB/s | 115% |
+| Small files 256 MiB · SHA-256 `-g` | 1113 MB/s | 1098 MB/s | 101% |
+| Small files 256 MiB · triple `-g` | 692 MB/s | 623 MB/s | 111% |
+| Small files 256 MiB · triple `-c` | 569 MB/s | 601 MB/s | 95% |
+
+<sub>Measured on 2027-01-01; core hashing: i5-9300H, 8 threads, Windows, no SHA-NI, go1.27.5, OpenSSL 4.1.1; Windows end-to-end: i5-9300H, 8 threads, Windows, go1.27.5, OpenHashTab 2a44515. Ratios are same-machine paired/interleaved medians and are hardware-independent; absolute throughput is for reference only. Full data in [DEVELOPMENT.md](docs/DEVELOPMENT.md#性能).</sub>
+<!-- bench:end -->
+
 ## Docs
 
 - [Full usage guide](docs/USAGE.en.md) — all options, GUI shortcuts, clipboard rules, manual registry keys, `HASH_DEBUG=1`, build from source
