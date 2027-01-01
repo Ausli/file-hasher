@@ -14,118 +14,134 @@
     "rows": [
       {
         "algo": "SHA256",
-        "ours_mbps": 523.6,
+        "ours_mbps": 525.2,
         "peer_mbps": 523.8,
-        "ratio": 1.0009
+        "ratio": 1.0024
       },
       {
         "algo": "SHA384",
-        "ours_mbps": 842.5,
-        "peer_mbps": 833,
-        "ratio": 1.0121
+        "ours_mbps": 842.2,
+        "peer_mbps": 832.7,
+        "ratio": 1.0114
       },
       {
         "algo": "SHA512",
-        "ours_mbps": 841.2,
-        "peer_mbps": 832.5,
-        "ratio": 1.011
+        "ours_mbps": 842.9,
+        "peer_mbps": 832.7,
+        "ratio": 1.0112
       },
       {
         "algo": "MD5",
-        "ours_mbps": 765.9,
-        "peer_mbps": 773.2,
-        "ratio": 0.9908
+        "ours_mbps": 766.3,
+        "peer_mbps": 773.5,
+        "ratio": 0.9907
       }
     ]
   },
   "openhashtab": {
     "environment": {
-      "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+      "cpu": "AMD EPYC 7763 64-Core Processor                ",
       "logical_cpus": 4,
       "os": "Windows (windows-latest)",
       "go": "go1.27.5",
       "openhashtab": "2a44515"
+    },
+    "upper_bound": {
+      "single_md5": 671.9,
+      "single_sha256": 1505.9,
+      "single_sha512": 732.8,
+      "threads": 4,
+      "parallel_sha256": 5659.5,
+      "parallel_triple": 796.9
     },
     "rows": [
       {
         "key": "single-sha256",
         "label_zh": "单文件 1 GiB · SHA-256",
         "label_en": "Single 1 GiB · SHA-256",
-        "ours_mbps": 1312.8,
-        "peer_mbps": 1343.9,
-        "ratio": 0.9769,
-        "ours_wall_mbps": 1272,
-        "wall_ratio": 0.9465
+        "ours_mbps": 1383.8,
+        "peer_mbps": 1383.2,
+        "upper_mbps": 1505.9,
+        "ratio": 1.0004,
+        "ours_wall_mbps": 1334.2,
+        "wall_ratio": 0.9646
       },
       {
         "key": "single-triple",
         "label_zh": "单文件 1 GiB · 三算法",
         "label_en": "Single 1 GiB · triple",
-        "ours_mbps": 514.6,
-        "peer_mbps": 474.7,
-        "ratio": 1.084,
-        "ours_wall_mbps": 509,
-        "wall_ratio": 1.0722
+        "ours_mbps": 605.9,
+        "peer_mbps": 450.5,
+        "upper_mbps": 671.9,
+        "ratio": 1.345,
+        "ours_wall_mbps": 599.8,
+        "wall_ratio": 1.3315
       },
       {
         "key": "many-sha256-g",
         "label_zh": "多文件 1 GiB · SHA-256 `-g`",
         "label_en": "Many files 1 GiB · SHA-256 `-g`",
-        "ours_mbps": 2925.7,
-        "peer_mbps": 2644.7,
-        "ratio": 1.1063,
-        "ours_wall_mbps": 2712.9,
-        "wall_ratio": 1.0258
+        "ours_mbps": 4266.7,
+        "peer_mbps": 3661.5,
+        "upper_mbps": 5659.5,
+        "ratio": 1.1653,
+        "ours_wall_mbps": 3904.8,
+        "wall_ratio": 1.0665
       },
       {
         "key": "many-triple-g",
         "label_zh": "多文件 1 GiB · 三算法 `-g`",
         "label_en": "Many files 1 GiB · triple `-g`",
-        "ours_mbps": 706.2,
-        "peer_mbps": 634.2,
-        "ratio": 1.1135,
-        "ours_wall_mbps": 693.7,
-        "wall_ratio": 1.0939
+        "ours_mbps": 781.7,
+        "peer_mbps": 608.6,
+        "upper_mbps": 796.9,
+        "ratio": 1.2844,
+        "ours_wall_mbps": 768.2,
+        "wall_ratio": 1.2623
       },
       {
         "key": "many-triple-c",
         "label_zh": "多文件 1 GiB · 三算法 `-c`",
         "label_en": "Many files 1 GiB · triple `-c`",
-        "ours_mbps": 701.4,
-        "peer_mbps": 638.3,
-        "ratio": 1.0988,
-        "ours_wall_mbps": 691.7,
-        "wall_ratio": 1.0837
+        "ours_mbps": 775.8,
+        "peer_mbps": 610.9,
+        "upper_mbps": 796.9,
+        "ratio": 1.2699,
+        "ours_wall_mbps": 762.4,
+        "wall_ratio": 1.248
       },
       {
         "key": "small-sha256-g",
         "label_zh": "小文件 256 MiB · SHA-256 `-g`",
         "label_en": "Small files 256 MiB · SHA-256 `-g`",
-        "ours_mbps": 2327.3,
-        "peer_mbps": 2300.1,
-        "ratio": 1.0118,
-        "ours_wall_mbps": 1954.5,
-        "wall_ratio": 0.8497
+        "ours_mbps": 2560,
+        "peer_mbps": 2238.3,
+        "upper_mbps": 5659.5,
+        "ratio": 1.1437,
+        "ours_wall_mbps": 2182.3,
+        "wall_ratio": 0.975
       },
       {
         "key": "small-triple-g",
         "label_zh": "小文件 256 MiB · 三算法 `-g`",
         "label_en": "Small files 256 MiB · triple `-g`",
-        "ours_mbps": 624.4,
-        "peer_mbps": 597.9,
-        "ratio": 1.0443,
-        "ours_wall_mbps": 592.5,
-        "wall_ratio": 0.9909
+        "ours_mbps": 673.7,
+        "peer_mbps": 554.6,
+        "upper_mbps": 796.9,
+        "ratio": 1.2147,
+        "ours_wall_mbps": 635.4,
+        "wall_ratio": 1.1457
       },
       {
         "key": "small-triple-c",
         "label_zh": "小文件 256 MiB · 三算法 `-c`",
         "label_en": "Small files 256 MiB · triple `-c`",
-        "ours_mbps": 556.5,
-        "peer_mbps": 599,
-        "ratio": 0.9291,
-        "ours_wall_mbps": 535.8,
-        "wall_ratio": 0.8945
+        "ours_mbps": 595.3,
+        "peer_mbps": 548,
+        "upper_mbps": 796.9,
+        "ratio": 1.0864,
+        "ours_wall_mbps": 567,
+        "wall_ratio": 1.0347
       }
     ]
   }
