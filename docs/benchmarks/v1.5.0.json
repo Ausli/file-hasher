@@ -46,6 +46,14 @@
       "go": "go1.27.5",
       "openhashtab": "2a44515"
     },
+    "upper_bound": {
+      "single_md5": 771.8,
+      "single_sha256": 445.4,
+      "single_sha512": 661.8,
+      "threads": 8,
+      "parallel_sha256": 1829.9,
+      "parallel_triple": 866.6
+    },
     "rows": [
       {
         "key": "single-sha256",
@@ -53,6 +61,7 @@
         "label_en": "Single 1 GiB · SHA-256",
         "ours_mbps": 439.5,
         "peer_mbps": 383.3,
+        "upper_mbps": 445.4,
         "ratio": 1.1466,
         "ours_wall_mbps": 428.4,
         "wall_ratio": 1.1177
@@ -63,6 +72,7 @@
         "label_en": "Single 1 GiB · triple",
         "ours_mbps": 408,
         "peer_mbps": 353.9,
+        "upper_mbps": 445.4,
         "ratio": 1.1529,
         "ours_wall_mbps": 399.6,
         "wall_ratio": 1.1291
@@ -73,6 +83,7 @@
         "label_en": "Many files 1 GiB · SHA-256 `-g`",
         "ours_mbps": 1678.7,
         "peer_mbps": 1420.2,
+        "upper_mbps": 1829.9,
         "ratio": 1.182,
         "ours_wall_mbps": 1533.7,
         "wall_ratio": 1.0799
@@ -83,6 +94,7 @@
         "label_en": "Many files 1 GiB · triple `-g`",
         "ours_mbps": 800,
         "peer_mbps": 702,
+        "upper_mbps": 866.6,
         "ratio": 1.1396,
         "ours_wall_mbps": 766.5,
         "wall_ratio": 1.0919
@@ -93,6 +105,7 @@
         "label_en": "Many files 1 GiB · triple `-c`",
         "ours_mbps": 853.3,
         "peer_mbps": 739.3,
+        "upper_mbps": 866.6,
         "ratio": 1.1542,
         "ours_wall_mbps": 815,
         "wall_ratio": 1.1024
@@ -103,6 +116,7 @@
         "label_en": "Small files 256 MiB · SHA-256 `-g`",
         "ours_mbps": 1113,
         "peer_mbps": 1097.5,
+        "upper_mbps": 1829.9,
         "ratio": 1.0141,
         "ours_wall_mbps": 899.5,
         "wall_ratio": 0.8196
@@ -113,6 +127,7 @@
         "label_en": "Small files 256 MiB · triple `-g`",
         "ours_mbps": 691.9,
         "peer_mbps": 623.4,
+        "upper_mbps": 866.6,
         "ratio": 1.1099,
         "ours_wall_mbps": 601.5,
         "wall_ratio": 0.9649
@@ -123,6 +138,7 @@
         "label_en": "Small files 256 MiB · triple `-c`",
         "ours_mbps": 568.9,
         "peer_mbps": 600.5,
+        "upper_mbps": 866.6,
         "ratio": 0.9474,
         "ours_wall_mbps": 507.1,
         "wall_ratio": 0.8445

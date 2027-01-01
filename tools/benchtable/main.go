@@ -35,10 +35,21 @@ type Report struct {
 	OpenHashTab *PeerReport `json:"openhashtab,omitempty"`
 }
 
-// PeerReport 是某一对比对象的分段结果（环境 + 逐行数据）。
+// PeerReport 是某一对比对象的分段结果（环境 + 数据行；OpenHashTab 段还可带理论上界）。
 type PeerReport struct {
 	Environment Environment `json:"environment"`
+	UpperBound  *UpperBound `json:"upper_bound,omitempty"`
 	Rows        []Row       `json:"rows"`
+}
+
+// UpperBound 是同机纯内存哈希理论上界（由 tools/benchcompare/upperbound 测得）。
+type UpperBound struct {
+	SingleMD5      float64 `json:"single_md5"`
+	SingleSHA256   float64 `json:"single_sha256"`
+	SingleSHA512   float64 `json:"single_sha512"`
+	Threads        int     `json:"threads"`
+	ParallelSHA256 float64 `json:"parallel_sha256"`
+	ParallelTriple float64 `json:"parallel_triple"`
 }
 
 // Environment 记录测量环境；两个分段分别记录各自 runner / 机器的信息。
@@ -60,6 +71,7 @@ type Row struct {
 	LabelEN      string  `json:"label_en,omitempty"`
 	OursMBps     float64 `json:"ours_mbps"`
 	PeerMBps     float64 `json:"peer_mbps"`
+	UpperMBps    float64 `json:"upper_mbps,omitempty"`
 	Ratio        float64 `json:"ratio,omitempty"`
 	OursWallMBps float64 `json:"ours_wall_mbps,omitempty"`
 	WallRatio    float64 `json:"wall_ratio,omitempty"`
@@ -91,7 +103,7 @@ func main() {
 func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
   benchtable parse-openssl -raw <go-test-output> -cpu <cpu> -cpus <n> -os <os> -openssl <ver> [-out file]
-  benchtable merge -version <ver> [-date YYYY-MM-DD] -openssl <json> -openhashtab <json> [-out file]
+  benchtable merge -version <ver> [-date YYYY-MM-DD] -openssl <json> -openhashtab <json> [-upper upper.json] [-out file]
   benchtable render -in <report.json> [-write] [-readme README.md] [-readme-en README.en.md] [-zh-out file] [-en-out file]`)
 }
 
@@ -319,6 +331,7 @@ func runMerge(args []string) error {
 	date := fs.String("date", "", "measurement date YYYY-MM-DD (default today UTC)")
 	opensslPath := fs.String("openssl", "", "OpenSSL fragment JSON")
 	ohtPath := fs.String("openhashtab", "", "OpenHashTab fragment JSON")
+	upperPath := fs.String("upper", "", "optional theoretical upper bound JSON (tools/benchcompare/upperbound)")
 	out := fs.String("out", "", "output report JSON (default stdout)")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -339,6 +352,20 @@ func runMerge(args []string) error {
 	if len(sslPeer.Rows) == 0 || len(ohtPeer.Rows) == 0 {
 		return errors.New("merge: benchmark fragments must contain rows")
 	}
+	if *upperPath != "" {
+		var ub UpperBound
+		if err := readJSON(*upperPath, &ub); err != nil {
+			return err
+		}
+		ohtPeer.UpperBound = &ub
+		for i := range ohtPeer.Rows {
+			upper := upperForRow(ohtPeer.Rows[i].Key, ub)
+			if upper <= 0 {
+				return fmt.Errorf("merge: cannot map upper bound to row key %q", ohtPeer.Rows[i].Key)
+			}
+			ohtPeer.Rows[i].UpperMBps = upper
+		}
+	}
 	d := *date
 	if d == "" {
 		d = time.Now().UTC().Format("2006-01-02")
@@ -351,6 +378,36 @@ func runMerge(args []string) error {
 		OpenHashTab: &ohtPeer,
 	}
 	return writeJSON(*out, report)
+}
+
+// upperForRow 按 OpenHashTab 对比场景把同机理论上界映射到行：
+// 单文件取单核上限（SHA-256 为自身单核，三算法受最慢单算法限制）；
+// 多文件取 N 线程纯内存吞吐（SHA-256 或三算法）。
+func upperForRow(key string, ub UpperBound) float64 {
+	switch {
+	case strings.HasPrefix(key, "single-sha256"):
+		return ub.SingleSHA256
+	case strings.HasPrefix(key, "single-triple"):
+		return minPositive(ub.SingleMD5, ub.SingleSHA256, ub.SingleSHA512)
+	case strings.Contains(key, "triple"):
+		return ub.ParallelTriple
+	case strings.Contains(key, "sha256"):
+		return ub.ParallelSHA256
+	}
+	return 0
+}
+
+func minPositive(values ...float64) float64 {
+	min := 0.0
+	for _, v := range values {
+		if v <= 0 {
+			continue
+		}
+		if min == 0 || v < min {
+			min = v
+		}
+	}
+	return min
 }
 
 // ---------- render ----------
@@ -432,14 +489,32 @@ func RenderBlock(r *Report, lang string) string {
 	}
 
 	if r.OpenHashTab != nil && len(r.OpenHashTab.Rows) > 0 {
+		hasUpper := false
+		for _, row := range r.OpenHashTab.Rows {
+			if row.UpperMBps > 0 {
+				hasUpper = true
+				break
+			}
+		}
 		if zh {
 			b.WriteString("**Windows 端到端（对比 OpenHashTab）**\n\n")
-			b.WriteString("| 场景 | file-hasher | OpenHashTab | 相对 |\n")
+			if hasUpper {
+				b.WriteString("| 场景 | 理论上界 | file-hasher | 上界占比 | OpenHashTab | 上界占比 | 相对 |\n")
+				b.WriteString("| :--- | ---: | ---: | ---: | ---: | ---: | ---: |\n")
+			} else {
+				b.WriteString("| 场景 | file-hasher | OpenHashTab | 相对 |\n")
+				b.WriteString("| :--- | ---: | ---: | ---: |\n")
+			}
 		} else {
 			b.WriteString("**Windows end-to-end (vs OpenHashTab)**\n\n")
-			b.WriteString("| Scenario | file-hasher | OpenHashTab | Relative |\n")
+			if hasUpper {
+				b.WriteString("| Scenario | Upper bound | file-hasher | % of bound | OpenHashTab | % of bound | Relative |\n")
+				b.WriteString("| :--- | ---: | ---: | ---: | ---: | ---: | ---: |\n")
+			} else {
+				b.WriteString("| Scenario | file-hasher | OpenHashTab | Relative |\n")
+				b.WriteString("| :--- | ---: | ---: | ---: |\n")
+			}
 		}
-		b.WriteString("| :--- | ---: | ---: | ---: |\n")
 		for _, row := range r.OpenHashTab.Rows {
 			label := row.LabelZH
 			if !zh {
@@ -451,8 +526,21 @@ func RenderBlock(r *Report, lang string) string {
 			if label == "" {
 				label = row.Algo
 			}
-			fmt.Fprintf(&b, "| %s | %s | %s | %s |\n",
-				label, fmtMBps(row.OursMBps), fmtMBps(row.PeerMBps), fmtPct(rowRatio(row)))
+			if hasUpper {
+				if row.UpperMBps > 0 {
+					fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s |\n",
+						label, fmtMBps(row.UpperMBps),
+						fmtMBps(row.OursMBps), fmtPct(row.OursMBps/row.UpperMBps),
+						fmtMBps(row.PeerMBps), fmtPct(row.PeerMBps/row.UpperMBps),
+						fmtPct(rowRatio(row)))
+				} else {
+					fmt.Fprintf(&b, "| %s | — | %s | — | %s | — | %s |\n",
+						label, fmtMBps(row.OursMBps), fmtMBps(row.PeerMBps), fmtPct(rowRatio(row)))
+				}
+			} else {
+				fmt.Fprintf(&b, "| %s | %s | %s | %s |\n",
+					label, fmtMBps(row.OursMBps), fmtMBps(row.PeerMBps), fmtPct(rowRatio(row)))
+			}
 		}
 		b.WriteString("\n")
 	}
@@ -465,7 +553,40 @@ func RenderBlock(r *Report, lang string) string {
 		foot.WriteString("Measured on " + r.Date + "; core hashing: " + envParts(r.OpenSSL, true, zh, sep) + "; Windows end-to-end: " + envParts(r.OpenHashTab, false, zh, sep) + ". Ratios are same-machine paired/interleaved medians and are hardware-independent; absolute throughput is for reference only. Full data in [DEVELOPMENT.md](docs/DEVELOPMENT.md#性能).")
 	}
 	b.WriteString("<sub>" + foot.String() + "</sub>")
+	if hasUpperBound(r.OpenHashTab) {
+		threads := 0
+		if r.OpenHashTab != nil && r.OpenHashTab.UpperBound != nil {
+			threads = r.OpenHashTab.UpperBound.Threads
+		}
+		b.WriteString("<br>\n<sub>")
+		if zh {
+			t := "多线程"
+			if threads > 0 {
+				t = fmt.Sprintf("%d 线程", threads)
+			}
+			b.WriteString("理论上界：同机同实现纯内存哈希上限（单文件取最慢单算法单核吞吐，多文件取 " + t + "纯内存吞吐；忽略 I/O、系统调用、调度、清单输出与进程启动）。")
+		} else {
+			t := "multi-threaded"
+			if threads > 0 {
+				t = fmt.Sprintf("%d-thread", threads)
+			}
+			b.WriteString("Upper bound: same-machine pure-memory hashing limit with the same implementation (slowest single-core algorithm for single-file, " + t + " pure-memory throughput for multi-file; ignoring I/O, syscalls, scheduling, manifest output and process startup).")
+		}
+		b.WriteString("</sub>")
+	}
 	return b.String()
+}
+
+func hasUpperBound(peer *PeerReport) bool {
+	if peer == nil {
+		return false
+	}
+	for _, row := range peer.Rows {
+		if row.UpperMBps > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func envParts(peer *PeerReport, withSHA bool, zh bool, sep string) string {

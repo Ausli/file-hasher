@@ -89,9 +89,13 @@ func TestRenderBlock(t *testing.T) {
 		},
 		OpenHashTab: &PeerReport{
 			Environment: Environment{CPU: "i5-9300H", LogicalCPUs: 8, OS: "Windows", Go: "go1.27.5", OpenHashTab: "2a44515"},
+			UpperBound: &UpperBound{
+				SingleMD5: 771.8, SingleSHA256: 445.4, SingleSHA512: 661.8,
+				Threads: 8, ParallelSHA256: 1829.9, ParallelTriple: 866.6,
+			},
 			Rows: []Row{
-				{Key: "single-sha256", LabelZH: "单文件 1 GiB · SHA-256", LabelEN: "Single 1 GiB · SHA-256", OursMBps: 439.5, PeerMBps: 383.3, Ratio: 1.1466},
-				{Key: "small-triple-c", LabelZH: "小文件 256 MiB · 三算法 `-c`", LabelEN: "Small 256 MiB · triple `-c`", OursMBps: 568.9, PeerMBps: 600.5, Ratio: 0.9474},
+				{Key: "single-sha256", LabelZH: "单文件 1 GiB · SHA-256", LabelEN: "Single 1 GiB · SHA-256", OursMBps: 439.5, PeerMBps: 383.3, UpperMBps: 445.4, Ratio: 1.1466},
+				{Key: "small-triple-c", LabelZH: "小文件 256 MiB · 三算法 `-c`", LabelEN: "Small 256 MiB · triple `-c`", OursMBps: 568.9, PeerMBps: 600.5, UpperMBps: 866.6, Ratio: 0.9474},
 			},
 		},
 	}
@@ -100,11 +104,13 @@ func TestRenderBlock(t *testing.T) {
 		"**核心哈希（AVX2 路径，对比 OpenSSL 4.1.1）**",
 		"| SHA-256 | 431 MB/s | 455 MB/s | 97% |",
 		"| SHA-512 | 652 MB/s | 677 MB/s | 97% |",
-		"| 单文件 1 GiB · SHA-256 | 440 MB/s | 383 MB/s | 115% |",
-		"| 小文件 256 MiB · 三算法 `-c` | 569 MB/s | 601 MB/s | 95% |",
+		"| 单文件 1 GiB · SHA-256 | 445 MB/s | 440 MB/s | 99% | 383 MB/s | 86% | 115% |",
+		"| 小文件 256 MiB · 三算法 `-c` | 867 MB/s | 569 MB/s | 66% | 601 MB/s | 69% | 95% |",
 		"测量于 2027-01-01",
 		"无 SHA-NI",
 		"OpenHashTab 2a44515",
+		"理论上界：同机同实现纯内存哈希上限",
+		"8 线程纯内存吞吐",
 	} {
 		if !strings.Contains(zh, want) {
 			t.Errorf("zh block missing %q\n%s", want, zh)
@@ -114,13 +120,36 @@ func TestRenderBlock(t *testing.T) {
 	for _, want := range []string{
 		"**Core hashing (AVX2 path vs OpenSSL 4.1.1)**",
 		"| SHA-256 | 431 MB/s | 455 MB/s | 97% |",
-		"| Scenario | file-hasher | OpenHashTab | Relative |",
-		"| Single 1 GiB · SHA-256 | 440 MB/s | 383 MB/s | 115% |",
+		"| Scenario | Upper bound | file-hasher | % of bound | OpenHashTab | % of bound | Relative |",
+		"| Single 1 GiB · SHA-256 | 445 MB/s | 440 MB/s | 99% | 383 MB/s | 86% | 115% |",
 		"no SHA-NI",
+		"8-thread pure-memory throughput",
 	} {
 		if !strings.Contains(en, want) {
 			t.Errorf("en block missing %q\n%s", want, en)
 		}
+	}
+}
+
+func TestUpperForRow(t *testing.T) {
+	ub := UpperBound{SingleMD5: 700, SingleSHA256: 400, SingleSHA512: 600, Threads: 8, ParallelSHA256: 1600, ParallelTriple: 800}
+	cases := map[string]float64{
+		"single-sha256":  400,
+		"single-triple":  400,
+		"many-sha256-g":  1600,
+		"many-triple-g":  800,
+		"small-triple-c": 800,
+		"unknown":        0,
+	}
+	for key, want := range cases {
+		if got := upperForRow(key, ub); got != want {
+			t.Errorf("upperForRow(%q) = %v, want %v", key, got, want)
+		}
+	}
+	// 三算法单文件上界取最慢单算法（此处 MD5 最慢）。
+	ub2 := UpperBound{SingleMD5: 500, SingleSHA256: 700, SingleSHA512: 600}
+	if got := upperForRow("single-triple", ub2); got != 500 {
+		t.Errorf("upperForRow(single-triple, md5 slowest) = %v, want 500", got)
 	}
 }
 

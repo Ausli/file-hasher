@@ -67,7 +67,7 @@ file-hasher.exe -uninstall-menu           # remove
 
 ## Performance
 
-Same-machine paired / interleaved medians; relative throughput (>100% means faster than the compared tool).
+Same-machine paired / interleaved medians; relative throughput (>100% means faster than the compared tool) and share of the theoretical upper bound.
 
 <!-- bench:start -->
 **Core hashing (AVX2 path vs OpenSSL 4.1.1)**
@@ -81,18 +81,19 @@ Same-machine paired / interleaved medians; relative throughput (>100% means fast
 
 **Windows end-to-end (vs OpenHashTab)**
 
-| Scenario | file-hasher | OpenHashTab | Relative |
-| :--- | ---: | ---: | ---: |
-| Single 1 GiB · SHA-256 | 440 MB/s | 383 MB/s | 115% |
-| Single 1 GiB · triple | 408 MB/s | 354 MB/s | 115% |
-| Many files 1 GiB · SHA-256 `-g` | 1679 MB/s | 1420 MB/s | 118% |
-| Many files 1 GiB · triple `-g` | 800 MB/s | 702 MB/s | 114% |
-| Many files 1 GiB · triple `-c` | 853 MB/s | 739 MB/s | 115% |
-| Small files 256 MiB · SHA-256 `-g` | 1113 MB/s | 1098 MB/s | 101% |
-| Small files 256 MiB · triple `-g` | 692 MB/s | 623 MB/s | 111% |
-| Small files 256 MiB · triple `-c` | 569 MB/s | 601 MB/s | 95% |
+| Scenario | Upper bound | file-hasher | % of bound | OpenHashTab | % of bound | Relative |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Single 1 GiB · SHA-256 | 445 MB/s | 440 MB/s | 99% | 383 MB/s | 86% | 115% |
+| Single 1 GiB · triple | 445 MB/s | 408 MB/s | 92% | 354 MB/s | 79% | 115% |
+| Many files 1 GiB · SHA-256 `-g` | 1830 MB/s | 1679 MB/s | 92% | 1420 MB/s | 78% | 118% |
+| Many files 1 GiB · triple `-g` | 867 MB/s | 800 MB/s | 92% | 702 MB/s | 81% | 114% |
+| Many files 1 GiB · triple `-c` | 867 MB/s | 853 MB/s | 98% | 739 MB/s | 85% | 115% |
+| Small files 256 MiB · SHA-256 `-g` | 1830 MB/s | 1113 MB/s | 61% | 1098 MB/s | 60% | 101% |
+| Small files 256 MiB · triple `-g` | 867 MB/s | 692 MB/s | 80% | 623 MB/s | 72% | 111% |
+| Small files 256 MiB · triple `-c` | 867 MB/s | 569 MB/s | 66% | 601 MB/s | 69% | 95% |
 
-<sub>Measured on 2027-01-01; core hashing: i5-9300H, 8 threads, Windows, no SHA-NI, go1.27.5, OpenSSL 4.1.1; Windows end-to-end: i5-9300H, 8 threads, Windows, go1.27.5, OpenHashTab 2a44515. Ratios are same-machine paired/interleaved medians and are hardware-independent; absolute throughput is for reference only. Full data in [DEVELOPMENT.md](docs/DEVELOPMENT.md#性能).</sub>
+<sub>Measured on 2027-01-01; core hashing: i5-9300H, 8 threads, Windows, no SHA-NI, go1.27.5, OpenSSL 4.1.1; Windows end-to-end: i5-9300H, 8 threads, Windows, go1.27.5, OpenHashTab 2a44515. Ratios are same-machine paired/interleaved medians and are hardware-independent; absolute throughput is for reference only. Full data in [DEVELOPMENT.md](docs/DEVELOPMENT.md#性能).</sub><br>
+<sub>Upper bound: same-machine pure-memory hashing limit with the same implementation (slowest single-core algorithm for single-file, 8-thread pure-memory throughput for multi-file; ignoring I/O, syscalls, scheduling, manifest output and process startup).</sub>
 <!-- bench:end -->
 
 ## Docs

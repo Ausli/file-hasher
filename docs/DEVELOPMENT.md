@@ -70,7 +70,7 @@ amd64 且 CPU 支持 AVX2+BMI1+BMI2（操作系统保存了 YMM 状态）时，S
 
 测试环境：i5-9300H（4 核 8 线程，无 SHA-NI）、32 GB 内存、Windows、Go 1.27.5；对比 OpenHashTab `HashEngineBenchmark`（commit `2a44515`，LLVM 23.1.3 + NASM 2.16.03 构建）。数据均为热缓存：many = 256 × 4 MiB（1 GiB），small = 2048 × 128 KiB（256 MiB）；OpenHashTab 与 file-hasher 交替执行 7 轮取中位数。表中 `internal` 为引擎/CLI 自报耗时折算吞吐（不含进程启动约 50 ms），单位为 MB/s。
 
-**理论上界口径**：同机同实现、同算法组合的**纯内存哈希 8 线程极限**（32 MiB 缓冲，3 次中位数；忽略 I/O、系统调用、调度、清单输出与进程启动）。单核纯哈希：MD5 771.8、SHA-256 445.4、SHA-512 661.8 MB/s，三算法串行 197.0 MB/s（与调和公式 `1/(1/771.8+1/445.4+1/661.8)=197.1` 一致）；8 线程纯哈希：SHA-256 **1829.9 MB/s**、三算法 **866.6 MB/s**，即多文件场景的理论上界。单文件 1 GiB 受单线程 SHA-256 限制，上界取 445.4 MB/s。（按 4 物理核 × 单核算是 1781.6 / 788 MB/s；SHA-256 差异在频率噪声内，三算法因 MD5 受超线程增益约 10%；把 8 逻辑线程按单核线性外推得到的 3563 / 1576 MB/s 因超线程共享执行单元而不可达，不作实用上界。）
+**理论上界口径**：同机同实现、同算法组合的**纯内存哈希极限**（32 MiB 缓冲多轮测量取最好值；忽略 I/O、系统调用、调度、清单输出与进程启动；自动化探针见 `tools/benchcompare/upperbound`）。单核纯哈希：MD5 771.8、SHA-256 445.4、SHA-512 661.8 MB/s，三算法串行 197.0 MB/s（与调和公式 `1/(1/771.8+1/445.4+1/661.8)=197.1` 一致）；8 线程纯哈希：SHA-256 **1829.9 MB/s**、三算法 **866.6 MB/s**，即多文件场景的理论上界。单文件 1 GiB 受单线程 SHA-256 限制，上界取 445.4 MB/s。（按 4 物理核 × 单核算是 1781.6 / 788 MB/s；SHA-256 差异在频率噪声内，三算法因 MD5 受超线程增益约 10%；把 8 逻辑线程按单核线性外推得到的 3563 / 1576 MB/s 因超线程共享执行单元而不可达，不作实用上界。）
 
 | 场景 | 理论上界 | 优化前 `b14ea91` | 优化后 `24c0166` | OpenHashTab | 优化后/上界 |
 |---|---:|---:|---:|---:|---:|
@@ -112,7 +112,7 @@ file-hasher/
 ├── docs/                     文档与 README 界面截图（USAGE.md、USAGE.en.md、DEVELOPMENT.md、benchmarks/、gui.png、gui-dark.png）
 │   └── benchmarks/           各版本 README 性能表数据（v1.5.0.json 等，由 tools/benchtable 渲染）
 ├── README.md / README.en.md  项目主页（中 / 英文，链接到 USAGE / DEVELOPMENT）
-└── tools/                    genbench/ 基准变体汇编生成器；benchtable/ 报告解析与 README 表格渲染；benchcompare/ OpenHashTab 对比脚本
+└── tools/                    genbench/ 基准变体汇编生成器；benchtable/ 报告解析与 README 表格渲染；benchcompare/ OpenHashTab 对比脚本与 upperbound 纯内存理论上界探针
 ```
 
 依赖方向：main / gui（仅 Windows）→ internal/*；
@@ -186,6 +186,8 @@ go test -tags benchsha256 -run '^$' -bench '^BenchmarkCLI$' -benchtime=10x -v .
 
 # 版本性能对比报告（手动 workflow_dispatch：Linux 对比 OpenSSL、Windows 对比 OpenHashTab；
 # 结果写入 bench-results 分支 release-<version>/ 并上传 bench-report-<version> artifact）
+# 同机纯内存哈希理论上界（bench-compare 的 Windows job 自动运行；也可本地单独验证）
+go run ./tools/benchcompare/upperbound
 # 更新 README 性能表：把 benchmark.json 保存为 docs/benchmarks/<version>.json 后执行
 go run ./tools/benchtable render -in docs/benchmarks/v1.5.0.json -write
 ```
@@ -222,9 +224,9 @@ go run ./tools/benchtable render -in docs/benchmarks/v1.5.0.json -write
 **版本性能对比（`bench-compare.yml`，手动触发）**
 
 - `openssl` job：`ubuntu-latest` 上同机 ABCCBA 配对对比 OpenSSL（`OPENSSL_ia32cap=":~0x20000000"` 强制 OpenSSL 走 AVX2，与自研 AVX2 汇编同路径），由 `tools/benchtable parse-openssl` 解析为 JSON
-- `openhashtab` job：`windows-latest` 上运行 `tools/benchcompare/oht-compare.ps1`，同机交替对比归档在 `compare-baselines` 分支的 `HashEngineBenchmark.exe`（测试数据自动生成/复用）
-- `report` job：`tools/benchtable merge` 合并报告、`render` 生成中英文 README 片段，写入 `bench-results` 分支 `release-<version>/`（JSON、README 片段与原始日志）并上传 artifact
-- README 性能表由 `docs/benchmarks/<version>.json` 生成（`README.md` / `README.en.md` 的 `<!-- bench:start -->` / `<!-- bench:end -->` 区块）：把报告 `benchmark.json` 保存为 `docs/benchmarks/<version>.json` 后运行 `go run ./tools/benchtable render -in docs/benchmarks/<version>.json -write`。表中只展示同机比值（与硬件无关），绝对值仅供参考
+- `openhashtab` job：`windows-latest` 上运行 `tools/benchcompare/oht-compare.ps1`，同机交替对比归档在 `compare-baselines` 分支的 `HashEngineBenchmark.exe`（测试数据自动生成/复用）；并用 `tools/benchcompare/upperbound` 测同机纯内存哈希理论上界（单核三算法、N 线程 SHA-256/三算法；32 MiB 缓冲、每轮 8 次、3 轮取最好值）
+- `report` job：`tools/benchtable merge -upper` 合并报告并把理论上界映射到各行、`render` 生成中英文 README 片段，写入 `bench-results` 分支 `release-<version>/`（JSON、README 片段、upper.json 与原始日志）并上传 artifact
+- README 性能表由 `docs/benchmarks/<version>.json` 生成（`README.md` / `README.en.md` 的 `<!-- bench:start -->` / `<!-- bench:end -->` 区块）：把报告 `benchmark.json` 保存为 `docs/benchmarks/<version>.json` 后运行 `go run ./tools/benchtable render -in docs/benchmarks/<version>.json -write`。表中只展示同机比值（与硬件无关）与理论上界占比，绝对值仅供参考
 
 ## 许可证与第三方代码
 

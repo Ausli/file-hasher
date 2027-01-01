@@ -3,7 +3,8 @@ name: Bench Compare
 # 版本性能对比（手动触发，每个小版本发布后跑一次）：
 # - openssl job（Linux）：同机 ABCCBA 配对对比 OpenSSL，复用 internal/hashing 的 benchsha256 测试；
 #   OPENSSL_ia32cap 强制 OpenSSL 走 AVX2，与自研 AVX2 汇编同路径。
-# - openhashtab job（Windows）：同机交替对比 OpenHashTab HashEngineBenchmark（归档在 compare-baselines 分支）。
+# - openhashtab job（Windows）：同机交替对比 OpenHashTab HashEngineBenchmark（归档在 compare-baselines 分支），
+#   并用 tools/benchcompare/upperbound 测同机纯内存哈希理论上界。
 # - report job：合并为 JSON 与 README 表格片段，写入 bench-results 分支 release-<version>/，并上传 artifact。
 # README 只展示同机比值（硬件无关）：把 benchmark.json 保存为 docs/benchmarks/<version>.json 后，
 # 运行 go run ./tools/benchtable render -in docs/benchmarks/<version>.json -write 更新中英文 README。
@@ -127,6 +128,9 @@ jobs:
           git cat-file blob FETCH_HEAD:bench/oht-cmp/bin/HashEngineBenchmark.exe > bench-assets/HashEngineBenchmark.exe
           test -s bench-assets/HashEngineBenchmark.exe
 
+      - name: Measure theoretical upper bound (pure memory)
+        run: go run ./tools/benchcompare/upperbound -out upper.json
+
       - name: Run OpenHashTab comparison
         shell: pwsh
         env:
@@ -152,6 +156,7 @@ jobs:
           path: |
             oht.json
             oht-raw.txt
+            upper.json
           if-no-files-found: error
 
   # ---------- 合并报告、生成 README 片段并归档 ----------
@@ -199,6 +204,7 @@ jobs:
           go run ./tools/benchtable merge \
             -version "$VERSION" -date "$(date -u +%F)" \
             -openssl report/openssl.json -openhashtab report/oht.json \
+            -upper report/upper.json \
             -out report/benchmark.json
           go run ./tools/benchtable render -in report/benchmark.json \
             -zh-out report/readme-zh.md -en-out report/readme-en.md
